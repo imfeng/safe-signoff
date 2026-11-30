@@ -1,0 +1,80 @@
+[
+  {
+    "id": "mainnet-safedao-signmessage-nonce-7",
+    "description": "Official SafeDAO Treasury Safe (Ethereum Mainnet) executing signMessage via SignMessageLib v1.3.0",
+    "sourceUrl": "https://api.safe.global/tx-service/eth/api/v2/safes/0x0DA0C3e52C977Ed3cBc641fF02DD271c3ED55aFe/multisig-transactions/?executed=true&limit=2",
+    "etherscanTxHash": "0x193c6c9a1a2a98028cd890f72181f7b6d7e6c47f455506f3b82aa109c2b0b14e",
+    "blockNumber": 20969833,
+    "executionDate": "2024-10-15T08:40:23Z",
+    "chainId": 1,
+    "safeVersion": "1.3.0",
+    "expectedSafeTxHash": "0x526d28f2c749e2319851dfa2440a04e01ad80ecaa2ec5bf8ac84cf6529e3da9a",
+    "expectedMethod": "signMessage",
+    "rawApiPayload": {
+      "safe": "0x0DA0C3e52C977Ed3cBc641fF02DD271c3ED55aFe",
+      "to": "0xA65387F16B013cf2Af4605Ad8aA5ec25a2cbA3a2",
+      "value": "0",
+      "data": "0x85a5affe000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000209caa50881aed6c349917d540a3f83ac2b708eea2b977d3fc4e4c58fac1ed051c",
+      "operation": 1,
+      "gasToken": "0x0000000000000000000000000000000000000000",
+      "safeTxGas": "0",
+      "baseGas": "0",
+      "gasPrice": "0",
+      "refundReceiver": "0x0000000000000000000000000000000000000000",
+      "nonce": "7",
+      "safeTxHash": "0x526d28f2c749e2319851dfa2440a04e01ad80ecaa2ec5bf8ac84cf6529e3da9a"
+    }
+  },
+  {
+    "id": "mainnet-ens-endowment-multisend-modules-nonce-34",
+    "description": "Official ENS Endowment Safe (Ethereum Mainnet) MultiSendCallOnly v1.4.1 batch disabling old module and enabling new module",
+    "sourceUrl": "https://api.safe.global/tx-service/eth/api/v2/safes/0x4F2083f5fBede34C2714aFfb3105539775f7FE64/multisig-transactions/?executed=true&limit=2",
+    "etherscanTxHash": "0xc756a8224a15eb6d9b9f20a529b15acba184c01e7bea3338539fbebb14ea0664",
+    "blockNumber": 26177043,
+    "executionDate": "2026-10-12T14:39:11Z",
+    "chainId": 1,
+    "safeVersion": "1.4.1",
+    "expectedSafeTxHash": "0x5fc3f3c21c7d630b5f0ff54f23da24b6bf414a96e2b83c74be2d93c6dab2941c",
+    "expectedMethod": "multiSend",
+    "rawApiPayload": {
+      "safe": "0x4F2083f5fBede34C2714aFfb3105539775f7FE64",
+      "to": "0x9641d764fc13c8B624c04430C7356C1C7C8102e2",
+      "value": "0",
+      "data": "0x8d80ff0a00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000112004f2083f5fbede34c2714affb3105539775f7fe6400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000044e009cfde0000000000000000000000000000000000000000000000000000000000000001000000000000000000000000703806e61847984346d2d7ddd853049627e50a40004f2083f5fbede34c2714affb3105539775f7fe6400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000024610b5925000000000000000000000000a23bebfd3628d6dd7b0638c147db11d9b6fabd590000000000000000000000000000",
+      "operation": 1,
+      "gasToken": "0x0000000000000000000000000000000000000000",
+      "safeTxGas": "0",
+      "baseGas": "0",
+      "gasPrice": "0",
+      "refundReceiver": "0x0000000000000000000000000000000000000000",
+      "nonce": "34",
+      "safeTxHash": "0x5fc3f3c21c7d630b5f0ff54f23da24b6bf414a96e2b83c74be2d93c6dab2941c"
+    }
+  },
+  {
+    "id": "mainnet-ens-endowment-swapowner-nonce-33",
+    "description": "Official ENS Endowment Safe (Ethereum Mainnet) self-call swapOwner rotating multisig signer",
+    "sourceUrl": "https://api.safe.global/tx-service/eth/api/v2/safes/0x4F2083f5fBede34C2714aFfb3105539775f7FE64/multisig-transactions/?executed=true&limit=2",
+    "etherscanTxHash": "0xd38d35f55f4387301b5cdf738aabc16d38189df02cafa50c8a47a70605779422",
+    "blockNumber": 25729925,
+    "executionDate": "2026-08-11T06:19:59Z",
+    "chainId": 1,
+    "safeVersion": "1.4.1",
+    "expectedSafeTxHash": "0xdd4d2980560a4fef7cf0860051fa1a98244594b84e47beb3db0542852093cc2f",
+    "expectedMethod": "swapOwner",
+    "rawApiPayload": {
+      "safe": "0x4F2083f5fBede34C2714aFfb3105539775f7FE64",
+      "to": "0x4F2083f5fBede34C2714aFfb3105539775f7FE64",
+      "value": "0",
+      "data": "0xe318b52b0000000000000000000000000000000000000000000000000000000000000001000000000000000000000000fe89cc7abb2c4183683ab71653c4cdc9b02d44b70000000000000000000000000bcc3da6ad796f59288c0961602675e88a2b406c",
+      "operation": 0,
+      "gasToken": "0x0000000000000000000000000000000000000000",
+      "safeTxGas": "0",
+      "baseGas": "0",
+      "gasPrice": "0",
+      "refundReceiver": "0x0000000000000000000000000000000000000000",
+      "nonce": "33",
+      "safeTxHash": "0xdd4d2980560a4fef7cf0860051fa1a98244594b84e47beb3db0542852093cc2f"
+    }
+  }
+]
