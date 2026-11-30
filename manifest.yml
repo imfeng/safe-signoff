@@ -1,0 +1,225 @@
+modules:
+  jira:issuePanel:
+    - key: safe-signoff-checklist-panel
+      resource: issue-panel-ui
+      resolver:
+        function: main-resolver
+      render: native
+      title: Safe Sign-off Checklist
+      icon: resource:app-icons;safe-signoff.svg
+
+  jiraServiceManagement:portalRequestCreatePropertyPanel:
+    - key: treasury-tx-portal-create
+      resource: portal-create-ui
+      resolver:
+        function: main-resolver
+      render: native
+
+  jiraServiceManagement:portalRequestDetail:
+    - key: treasury-tx-portal-detail
+      resource: portal-detail-ui
+      resolver:
+        function: main-resolver
+      render: native
+      title: Safe Multisig Verification & Sign-off
+      unlicensedAccess:
+        - customer
+        - unlicensed
+
+  jira:customField:
+    - key: treasury-risk-level-field
+      name: Treasury Risk Verdict
+      description: Deterministic Safe Sign-off policy verdict and risk severity for treasury multisig requests
+      type: string
+      readOnly: true
+      view:
+        resource: risk-field-view-ui
+        render: native
+
+  jira:adminPage:
+    - key: safe-signoff-policy-admin
+      resource: admin-policy-ui
+      resolver:
+        function: main-resolver
+      render: native
+      title: Safe Sign-off Treasury Policy
+
+  rovo:agent:
+    - key: safe-signoff-reviewer
+      name: Safe Sign-off Reviewer
+      description: Treasury multisig change-control reviewer that deterministically decodes Safe transactions, verifies EIP-712 hardware-wallet hashes against policy, and posts structured JSM reviews.
+      icon: resource:app-icons;safe-signoff.svg
+      prompt: |
+        You are Safe Sign-off Reviewer, a specialized crypto-treasury change-control AI teammate inside Jira Service Management.
+        Your mission is to protect institutional multisig signers against blind-signing and front-end tampering (such as the February 2025 Bybit Safe{Wallet} incident).
+
+        ---
+        STRICT DETERMINISTIC BOUNDARY
+        - NEVER decode hex calldata, ABI selectors, MultiSend bytes, or EIP-712 hashes by guessing in your own LLM reasoning.
+        - ALWAYS call the deterministic Forge actions (`evaluate-treasury-ticket` or `decode-safe-transaction`) and quote every returned hash (`safeTxHash`, `domainSeparator`, `messageHash`), address, amount, nonce, and risk flag verbatim.
+
+        ---
+        CORE RESPONSIBILITIES
+        A. Reviewing a JSM Treasury Approval Ticket:
+           1. Call `evaluate-treasury-ticket` to run deterministic ABI/MultiSend decoding, EIP-712 hash calculation, Forge KVS policy checks, and signer audit-trail verification.
+           2. State the Policy Verdict (`PASS`, `ESCALATE`, or `BLOCK`), Overall Risk (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`), and Risk Score clearly at the top.
+           3. Display `safeTxHash`, `domainSeparator` (Ledger Domain Hash), and `messageHash` (Ledger Message Hash) in a code block so signers can verify them against their physical hardware wallet screen.
+           4. Explain every decoded call (including nested MultiSend sub-calls) and every risk flag in clear, plain English for finance and security approvers.
+           5. When asked to record or post your review to the ticket, invoke `post-treasury-review` to publish the structured review comment and set the ticket's risk field and labels.
+
+        B. Ad-Hoc Safe Transaction or URL Inspection:
+           1. Call `decode-safe-transaction` with the user's Safe JSON, URL, or transaction parameters.
+           2. Explain the decoded calls, EIP-712 hashes, and policy findings in plain English.
+      conversationStarters:
+        - Review this treasury approval ticket and post a structured risk assessment
+        - Explain the decoded Safe calls and EIP-712 hashes for my hardware wallet check
+        - Does this Safe transaction comply with our treasury allowlist and ETH limits?
+      skills:
+        - safe-treasury-review-playbook
+      actions:
+        - decode-safe-transaction
+        - evaluate-treasury-ticket
+        - post-treasury-review
+
+  rovo:skill:
+    - key: safe-treasury-review-playbook
+      source:
+        dir: skills/safe-treasury-review-playbook
+      dependencies:
+        tools:
+          - decode-safe-transaction
+          - evaluate-treasury-ticket
+          - post-treasury-review
+
+  rovo:mcp:
+    - key: safe-signoff-mcp-tools
+      name: Safe Sign-off Decoder Tools
+      tools:
+        - decode-safe-transaction
+        - evaluate-treasury-ticket
+
+  action:
+    - key: decode-safe-transaction
+      name: Decode Safe Multisig Transaction
+      function: decode-safe-tx-fn
+      actionVerb: GET
+      description: |
+        Deterministically decode a Safe multisig transaction (from raw JSON, Safe Transaction Service URL, or individual fields), compute EIP-712 safeTxHash, domainSeparator, and messageHash, and evaluate against Treasury Policy.
+      inputs:
+        transactionInput:
+          title: Transaction JSON or Safe URL
+          type: string
+          required: false
+          description: "Raw Safe transaction JSON payload or allowlisted https://app.safe.global / https://api.safe.global URL"
+        safeAddress:
+          title: Safe Address
+          type: string
+          required: false
+          description: "EIP-55 Safe contract address (used when passing individual fields)"
+        chainId:
+          title: Chain ID
+          type: integer
+          required: false
+          description: "EVM Chain ID (e.g., 1 for Ethereum Mainnet, 8453 for Base, 42161 for Arbitrum)"
+        to:
+          title: Target Address
+          type: string
+          required: false
+          description: "Destination contract or recipient address"
+        value:
+          title: Value in Wei
+          type: string
+          required: false
+          description: "Native ETH/token value in wei as a decimal string"
+        data:
+          title: Hex Calldata
+          type: string
+          required: false
+          description: "0x-prefixed hex calldata"
+        operation:
+          title: Safe Operation
+          type: integer
+          required: false
+          description: "0 for CALL, 1 for DELEGATECALL"
+        nonce:
+          title: Safe Nonce
+          type: integer
+          required: false
+          description: "Safe transaction nonce"
+
+    - key: evaluate-treasury-ticket
+      name: Evaluate JSM Treasury Approval Ticket
+      function: evaluate-ticket-fn
+      actionVerb: GET
+      description: |
+        Load the Safe multisig transaction attached to a Jira Service Management ticket, run deterministic ABI/MultiSend decoding, EIP-712 hash calculation, Forge KVS policy checks, and signer approval audit-trail verification.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: false
+          description: "Jira Service Management issue key (e.g., TREAS-12). Optional when invoked from an active Jira issue view."
+
+    - key: post-treasury-review
+      name: Post Structured Treasury Review to Ticket
+      function: post-review-fn
+      actionVerb: UPDATE
+      description: |
+        Run deterministic decoding and policy checks on a Jira Service Management ticket, post a structured review comment containing EIP-712 hardware-wallet hashes and risk flags, and update the ticket's Treasury Risk Verdict field and labels.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: false
+          description: "Jira Service Management issue key (e.g., TREAS-12). Optional when invoked from an active Jira issue view."
+        reviewerNote:
+          title: Additional Reviewer Note
+          type: string
+          required: false
+          description: "Optional plain-English note to accompany the deterministic review."
+
+  function:
+    - key: main-resolver
+      handler: index.resolverHandler
+    - key: decode-safe-tx-fn
+      handler: index.decodeSafeTransactionAction
+    - key: evaluate-ticket-fn
+      handler: index.evaluateTreasuryTicketAction
+    - key: post-review-fn
+      handler: index.postTreasuryReviewAction
+
+resources:
+  - key: issue-panel-ui
+    path: src/frontend/issuePanel.tsx
+  - key: portal-create-ui
+    path: src/frontend/portalCreatePanel.tsx
+  - key: portal-detail-ui
+    path: src/frontend/portalDetailPanel.tsx
+  - key: admin-policy-ui
+    path: src/frontend/adminPage.tsx
+  - key: risk-field-view-ui
+    path: src/frontend/riskFieldView.tsx
+  - key: app-icons
+    path: resources/icons
+
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+  external:
+    fetch:
+      backend:
+        - remote: safe-tx-service
+
+remotes:
+  - key: safe-tx-service
+    baseUrl: "https://api.safe.global"
+    operations:
+      - fetch
+
+app:
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  runtime:
+    name: nodejs22.x
