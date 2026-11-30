@@ -1,4 +1,5 @@
-import { kvs } from '@forge/kvs';
+import { randomUUID } from 'node:crypto';
+import { Filter, FilterConditions, kvs } from '@forge/kvs';
 import { createDefaultTreasuryPolicy, sanitizeTreasuryPolicy } from '../core/defaultPolicy';
 import { IssueSignoffState, TreasuryPolicy } from '../core/types';
 
@@ -54,31 +55,64 @@ export async function saveSafeServiceApiKey(apiKey: string): Promise<void> {
   await kvs.setSecret(SAFE_API_KEY_SECRET_KEY, trimmed);
 }
 
-export async function getIssueSignoffState(issueKey: string): Promise<IssueSignoffState> {
-  const normalizedKey = issueKey.trim().toUpperCase();
-  const key = issueStateKey(normalizedKey);
-  const stored = (await kvs.get(key)) as IssueSignoffState | undefined;
-  if (stored !== undefined) {
-    if (stored.issueKey !== normalizedKey || !Array.isArray(stored.approvals)) {
-      throw new Error('Invalid stored ticket record. Review its history before continuing.');
-    }
-    return stored;
+const TICKET_ENTITY = 'ticket-signoff';
+interface VersionedTicket {
+  revision: number;
+  commitId: string;
+  state: IssueSignoffState;
+}
+
+async function readTicket(issueKey: string): Promise<VersionedTicket> {
+  const record = await kvs.entity<VersionedTicket>(TICKET_ENTITY).get(issueKey);
+  // Existing installations migrate one ticket on its first conditional write.
+  const state = record ? record.state : await kvs.get<IssueSignoffState>(issueStateKey(issueKey));
+  if ((record && (!Number.isSafeInteger(record.revision) || record.revision < 1 || !record.commitId)) ||
+      (state !== undefined && (state.issueKey !== issueKey || !Array.isArray(state.approvals))) ||
+      (record && !state)) {
+    throw new Error('Invalid stored ticket record. Review its history before continuing.');
   }
-  return {
-    issueKey: normalizedKey,
-    updatedAt: new Date().toISOString(),
-    analysis: null,
-    approvals: [],
+  return record ?? {
+    revision: 0, commitId: '',
+    state: state ?? { issueKey, updatedAt: new Date().toISOString(), analysis: null, approvals: [] },
   };
 }
 
-export async function saveIssueSignoffState(state: IssueSignoffState): Promise<IssueSignoffState> {
-  const normalizedKey = state.issueKey.trim().toUpperCase();
-  const next: IssueSignoffState = {
-    ...state,
-    issueKey: normalizedKey,
-    updatedAt: new Date().toISOString(),
-  };
-  await kvs.set(issueStateKey(normalizedKey), next);
-  return next;
+export async function getIssueSignoffState(issueKey: string): Promise<IssueSignoffState> {
+  return (await readTicket(issueKey.trim().toUpperCase())).state;
+}
+
+// The callback can be replayed on a newer snapshot. Keep external side effects outside it.
+export async function updateIssueSignoffState(
+  issueKey: string,
+  change: (current: IssueSignoffState) => IssueSignoffState,
+): Promise<IssueSignoffState> {
+  const key = issueKey.trim().toUpperCase();
+  let current = await readTicket(key);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const changed = change(current.state);
+    if (changed === current.state) return current.state;
+    const next = {
+      revision: current.revision + 1,
+      commitId: randomUUID(),
+      state: { ...changed, issueKey: key, updatedAt: new Date().toISOString() },
+    };
+    const expected = current.revision === 0
+      ? FilterConditions.notExists() : FilterConditions.equalTo(current.revision);
+    try {
+      await kvs.transact().set(key, next, {
+        entityName: TICKET_ENTITY,
+        conditions: new Filter<VersionedTicket>().and('revision', expected),
+      }).execute();
+      return next.state;
+    } catch (error) {
+      const observed = await readTicket(key);
+      if (observed.commitId === next.commitId) return observed.state;
+      if (observed.revision === current.revision) throw error;
+      // Only a competing commit at exactly the proposed revision proves our write lost.
+      // A later revision could already include it after a lost acknowledgement.
+      if (observed.revision !== next.revision) break;
+      current = observed;
+    }
+  }
+  throw new Error('Concurrent ticket updates. Refresh the checklist and inspect the audit trail before retrying.');
 }

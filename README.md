@@ -117,7 +117,7 @@ nvm use
 # Install dependencies
 npm install
 
-# Run full unit + mocked Forge integration suite (19 tests across 4 files, 100% offline)
+# Run full unit + mocked Forge integration suite (24 tests across 4 files, 100% offline)
 npm test
 
 # Run strict TypeScript check
@@ -164,6 +164,8 @@ FORGE_EMAIL="you@domain.com" \
 FORGE_API_TOKEN="your-atlassian-api-token" \
 npm run seed:demo
 ```
+
+Ticket decisions are saved in a versioned Forge custom entity. Each write checks the revision read by the reviewer. If another signer wins the write, the app rechecks the active transaction and chains the decision to the latest history. If the outcome is ambiguous, refresh the audit trail before retrying. Existing KVS tickets migrate on their first successful write. [Forge conditional transactions](https://developer.atlassian.com/platform/forge/storage-reference/entities-transactions/)
 
 ### Step-by-Step Feature Walkthrough in Jira Service Management & Rovo
 

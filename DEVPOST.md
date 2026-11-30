@@ -4,9 +4,11 @@ A second view of a treasury payment, inside the Jira Service Management request 
 
 ## The decision
 
-A payroll operator asks for an 85,000 USDC payout. The treasury reviewer needs to answer two questions before opening a wallet. Who will receive the money? What exact transaction am I being asked to sign? An invoice and a screenshot alone cannot answer the second question.
+Who releases the money? ENS DAO’s working-group rules give a concrete example. A lead steward initiates disbursements. With a secretary in office, the three elected stewards and the secretary hold the keys, and three of the four must sign a payout. A Safe owner’s signature covers the transaction parameters, including the target, value, data and operation. [ENS DAO working-group rules §§8.7 and 10.3–4](https://docs.ens.domains/dao/wg/rules/) · [Safe transaction and threshold](https://docs.safe.global/advanced/smart-account-concepts)
 
-The FBI reported approximately $1.5 billion stolen from Bybit in February 2025. That incident motivated our choice of a disguised transaction as a demo case. The example illustrates a review decision a treasury team can make today. [FBI public advisory](https://www.ic3.gov/PSA/2025/PSA250226)
+What if several reviewers see the same misleading proposal? Safe’s February 2025 statement reported that a compromised developer machine led to a disguised transaction being proposed to Bybit. The FBI put the theft at approximately $1.5 billion. These are incident facts. Our demo uses a fictional payroll request to show what a second review surface can reveal before anyone signs. [Safe Foundation statement](https://safefoundation.org/blog/safe-ecosystem-foundation-statement) · [FBI advisory](https://www.ic3.gov/PSA/2025/PSA250226)
+
+In our example, payroll operations requests 85,000 USDC. A treasury reviewer checks the recipient and operation in Jira, then compares the transaction hash independently. A second reviewer can see exactly which proposal the first reviewed. The Jira decision records the internal review. The Safe owners control execution.
 
 ## Try the two decisions
 
@@ -22,4 +24,6 @@ For the **Best Agents** bonus, the Forge manifest declares a named Rovo agent. I
 
 ## Evidence and next step
 
-Offline tests compare computed hashes against saved SafeDAO and ENS transaction records and exercise permission checks, blocked approvals and ticket comments with mocked Forge APIs. Our next validation is to give treasury reviewers the two cases in a fresh Jira site and measure whether they identify the affected account and choose the appropriate action. Installation and recording status are tracked in STATUS.md.
+In a local integration test, two reviewers attested to the same sample payment at the same time. Both decisions survived, the hash chain verified and the two-person Jira quorum was met. A separate test replaced the proposal mid-review and confirmed that the older approval was refused. These are repeatable results against mocked Forge storage. [Integration tests](tests/forge-integration.test.ts)
+
+**Proposed pilot measure.** Give treasury reviewers matched routine and disguised requests using their usual workflow and then Safe Sign-off, alternating which workflow each reviewer tries first. Count a correct review only when both the disposition and exact transaction hash match the answer key. Report correct reviews divided by all assigned requests, unsafe approvals of disguised requests, and median time to a correct review in each workflow. The pilot has yet to run. Installation and recording status are tracked in STATUS.md.

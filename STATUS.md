@@ -15,7 +15,7 @@ Everything inside `/Users/abner.huang/projects/codegeist-2026/safe-signoff/` has
   - **Rovo Modules (Bonus Prize):** `rovo:agent` (*Safe Sign-off Reviewer*), `rovo:skill` (`safe-treasury-review-playbook` with `SKILL.md` + hardware-wallet reference doc), `rovo:mcp` (`safe-signoff-mcp-tools`), and 3 reusable `action` modules (`decode-safe-transaction`, `evaluate-treasury-ticket`, `post-treasury-review`).
   - **Allowlisted Egress:** Optional Safe Transaction/Queue Service lookup strictly pinned to `https://api.safe.global` in `manifest.yml`.
 - **Automated Verification Results:**
-  - `npm test` -> **4 test files passed, 19/19 tests passed** (includes real Ethereum Mainnet SafeDAO Treasury & ENS Endowment executed transactions reproducing on-chain `safeTxHash` bit-for-bit offline, Feb 2025 Bybit `delegatecall` vector, MultiSend split-evasion, and mocked Forge KVS / Jira API / Rovo action / UI Kit resolver lifecycle).
+  - `npm test` -> **4 test files passed, 23/24 tests passed** (includes real Ethereum Mainnet SafeDAO Treasury & ENS Endowment executed transactions reproducing on-chain `safeTxHash` bit-for-bit offline, Feb 2025 Bybit `delegatecall` vector, MultiSend split-evasion, and mocked Forge KVS / Jira API / Rovo action / UI Kit resolver lifecycle).
   - `npm run typecheck` -> **0 TypeScript errors** (`strict: true`).
   - `npm run lint:offline` -> **PASS** (`@forge/manifest` schema validator + all 16 `@forge/lint` static/Rovo/scope rules with **0 errors, 0 warnings** + `esbuild` compilation producing a backend bundle and 5 clean UI Kit frontend bundles).
   - `npm run seed:demo -- --dry-run` -> **PASS** (generates 5 realistic pre-decoded treasury tickets offline).

@@ -8,9 +8,44 @@ let mockGrantPermissions = true;
 let mockIssueDescriptionJson: string | null = null;
 let mockPortalPropertyPayload: Record<string, unknown> | null = null;
 
-vi.mock('@forge/kvs', () => ({
+type TestTicket = { revision: number; commitId: string; state: import('../src/core/types').IssueSignoffState };
+const mockTickets = new Map<string, TestTicket>();
+let mockBeforeCommit: ((value: TestTicket) => Promise<void>) | undefined;
+let mockLostAck = false;
+let mockConflicts = 0;
+
+vi.mock('@forge/kvs', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@forge/kvs')>(),
   kvs: {
     get: vi.fn(async (key: string) => mockKvsStore.get(key)),
+    entity: (name: string) => {
+      expect(name).toBe('ticket-signoff');
+      return { get: async (key: string) => structuredClone(mockTickets.get(key)) };
+    },
+    transact: () => ({
+      set: (key: string, value: TestTicket, opts: { entityName: string; conditions: {
+        filters(): { property: string; condition: string; values: unknown[] }[];
+      } }) => ({
+        execute: async () => {
+          await mockBeforeCommit?.(value);
+          expect(opts.entityName).toBe('ticket-signoff');
+          const filters = opts.conditions.filters();
+          expect(filters).toHaveLength(1);
+          const [filter] = filters;
+          expect(filter.property).toBe('revision');
+          const stored = mockTickets.get(key);
+          const matches = filter.condition === 'NOT_EXISTS'
+            ? stored === undefined
+            : filter.condition === 'EQUAL_TO' && stored?.revision === filter.values[0];
+          if (!matches) {
+            mockConflicts++;
+            throw new Error('Condition failed');
+          }
+          mockTickets.set(key, structuredClone(value));
+          if (mockLostAck) throw new Error('Lost response after commit');
+        },
+      }),
+    }),
     set: vi.fn(async (key: string, val: unknown) => {
       mockKvsStore.set(key, val);
     }),
@@ -152,6 +187,10 @@ import { resolverHandler } from '../src/backend/resolvers';
 
 describe('Forge Rovo Actions, UI Kit Resolvers, and Allowlisted Safe Service Client (Mocked Atlassian APIs)', () => {
   beforeEach(() => {
+    mockTickets.clear();
+    mockBeforeCommit = undefined;
+    mockLostAck = false;
+    mockConflicts = 0;
     mockGrantPermissions = true;
     mockKvsStore.clear();
     mockSecretStore.clear();
@@ -322,6 +361,102 @@ describe('Forge Rovo Actions, UI Kit Resolvers, and Allowlisted Safe Service Cli
     await expect(invokeResolver('recordApprovalDecision', decision)).rejects.toThrow(/policy blocks/i);
     await expect(invokeResolver('recordApprovalDecision', { ...decision, decision: 'REJECTED' })).resolves.toBeDefined();
 
+  });
+
+  const issueKey = 'TREAS-100';
+  const invoke = (functionKey: string, payload: Record<string, unknown>, accountId: string) =>
+    resolverHandler({ call: { functionKey, payload: { issueKey, ...payload } }, context: {} as never },
+      { principal: { accountId } });
+
+  async function attach(index: number) {
+    const result = await invoke('analyzeAndAttachTransaction', { ...SAFE_TRANSACTION_PRESETS[index].input }, 'operator') as { state: TestTicket['state'] };
+    return result.state;
+  }
+
+  function approve(hash: string, account: string) {
+    return invoke('recordApprovalDecision', {
+      decision: 'APPROVED', attestedSafeTxHash: hash, hardwareWalletVerified: true,
+    }, account);
+  }
+
+  // Pause a selected proposal after reading its base revision but before the atomic condition.
+  function pauseProposal(matches: (value: TestTicket) => boolean) {
+    let release!: () => void;
+    let signal!: () => void;
+    const paused = new Promise<void>(resolve => { signal = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    mockBeforeCommit = async value => {
+      if (!matches(value)) return;
+      signal();
+      await gate;
+    };
+    return { paused, release };
+  }
+
+  it('rebases concurrent decisions during legacy migration and preserves both digest links', async () => {
+    const legacy = await attach(0);
+    mockTickets.clear();
+    mockKvsStore.set('issue-signoff:' + issueKey, legacy);
+    const hash = legacy.analysis!.hashes.safeTxHash;
+    const gate = pauseProposal(value => value.state.updatedBy === 'reviewer-A');
+    const first = approve(hash, 'reviewer-A');
+    await gate.paused;
+    await approve(hash, 'reviewer-B');
+    gate.release();
+    await first;
+    const result = await evaluateTreasuryTicketAction({ issueKey });
+    expect(result.auditStatus.approvals.map(record => record.accountId)).toEqual(['reviewer-B', 'reviewer-A']);
+    expect(result.auditStatus.chainIntact).toBe(true);
+    expect(result.auditStatus.approvalsMet).toBe(true);
+    expect(mockConflicts).toBe(1);
+    expect(legacy.approvals).toEqual([]);
+  });
+
+  it('migrates an already approved legacy ticket without discarding its first decision', async () => {
+    const original = await attach(0);
+    const hash = original.analysis!.hashes.safeTxHash;
+    await approve(hash, 'legacy-reviewer');
+    const legacy = mockTickets.get(issueKey)!.state;
+    mockKvsStore.set('issue-signoff:' + issueKey, legacy);
+    mockTickets.clear();
+    await approve(hash, 'second-reviewer');
+    const result = await evaluateTreasuryTicketAction({ issueKey });
+    expect(result.auditStatus.approvals[0]).toEqual(legacy.approvals[0]);
+    expect(result.auditStatus.validCountForActiveHash).toBe(2);
+    expect(result.auditStatus.chainIntact).toBe(true);
+  });
+
+  it('refuses an old-hash approval when reattachment wins the transaction', async () => {
+    const original = await attach(0);
+    const gate = pauseProposal(value => value.state.updatedBy === 'reviewer');
+    const pending = approve(original.analysis!.hashes.safeTxHash, 'reviewer');
+    await gate.paused;
+    const replacement = await attach(1);
+    gate.release();
+    await expect(pending).rejects.toThrow(/does not match/);
+    expect(mockTickets.get(issueKey)?.state.analysis?.hashes).toEqual(replacement.analysis!.hashes);
+    expect(mockTickets.get(issueKey)?.state.approvals).toEqual([]);
+  });
+
+  it('preserves an approval overlapping a Rovo comment and posts exactly once', async () => {
+    const original = await attach(0);
+    const gate = pauseProposal(value => !!value.state.lastRovoReviewAt);
+    const post = postTreasuryReviewAction({ issueKey });
+    await gate.paused;
+    await approve(original.analysis!.hashes.safeTxHash, 'reviewer');
+    gate.release();
+    await post;
+    expect(mockTickets.get(issueKey)?.state.approvals).toHaveLength(1);
+    expect(mockTickets.get(issueKey)?.state.lastRovoReviewAt).toBeTruthy();
+    expect(mockJiraCalls.filter(call => call.url.endsWith('/comment'))).toHaveLength(1);
+  });
+
+  it('recognizes its committed revision after a lost acknowledgement', async () => {
+    const original = await attach(0);
+    mockLostAck = true;
+    await approve(original.analysis!.hashes.safeTxHash, 'reviewer');
+    expect(mockTickets.get(issueKey)?.state.approvals).toHaveLength(1);
+    expect(mockTickets.get(issueKey)?.revision).toBe(2);
   });
 
   it('fetches from allowlisted api.safe.global and detects gateway tampering if returned payload disagrees with URL safeTxHash', async () => {

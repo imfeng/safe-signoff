@@ -14,7 +14,7 @@ import {
   getIssueSignoffState,
   getSafeServiceApiKey,
   getTreasuryPolicy,
-  saveIssueSignoffState,
+  updateIssueSignoffState,
 } from './storage';
 
 export class MissingTicketTransaction extends Error {}
@@ -138,13 +138,13 @@ export async function ensureTicketSignoffEvaluation(issueKey: string): Promise<{
   }
 
   const analysis = analyzeSafeTransaction(normalizedTx, policy);
-  const savedState = await saveIssueSignoffState({
-    ...existingState,
+  const savedState = await updateIssueSignoffState(validKey, (current) => current.analysis ? current : ({
+    ...current,
     rawInput: discovered.rawJson ?? discovered.safeUrl,
     analysis,
-  });
+  }));
 
-  return { state: savedState, analysis };
+  return { state: savedState, analysis: savedState.analysis! };
 }
 
 /**
@@ -279,13 +279,22 @@ export async function postTreasuryReviewAction(
   const commentResult = await postStructuredReviewComment(issueKey, analysis, state.approvals, callerName);
   const fieldResult = await setTicketRiskAssessment(issueKey, analysis);
 
-  await saveIssueSignoffState({
-    ...state,
-    lastRovoReviewAt: new Date().toISOString(),
-  });
+  const postedAt = new Date().toISOString();
+  let reviewTimestampSaved = false;
+  try {
+    const updated = await updateIssueSignoffState(issueKey, (current) =>
+      current.analysis?.hashes.safeTxHash === analysis.hashes.safeTxHash
+        ? { ...current, lastRovoReviewAt: postedAt }
+        : current);
+    reviewTimestampSaved = updated.lastRovoReviewAt === postedAt &&
+      updated.analysis?.hashes.safeTxHash === analysis.hashes.safeTxHash;
+  } catch {
+    // Posting is complete. Report a metadata failure without inviting a second Jira comment.
+  }
 
   return {
     status: 'REVIEW_POSTED',
+    reviewTimestampSaved,
     issueKey,
     commentId: commentResult.commentId,
     riskFieldUpdate: fieldResult,

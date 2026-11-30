@@ -20,7 +20,7 @@ import {
   getSafeServiceApiKey,
   getTreasuryPolicy,
   resetTreasuryPolicy,
-  saveIssueSignoffState,
+  updateIssueSignoffState,
   saveSafeServiceApiKey,
   saveTreasuryPolicy,
 } from './storage';
@@ -132,14 +132,12 @@ resolver.define('analyzeAndAttachTransaction', async ({ payload, context }) => {
   });
 
   const analysis = analyzeSafeTransaction(normalizedTx, policy);
-  const existingState = await getIssueSignoffState(issueKey);
-
-  const savedState = await saveIssueSignoffState({
+  const savedState = await updateIssueSignoffState(issueKey, (existingState) => ({
     ...existingState,
     updatedBy: context.accountId,
     rawInput: typeof input.transactionInput === 'string' ? input.transactionInput : undefined,
     analysis,
-  });
+  }));
 
   await setTicketRiskAssessment(issueKey, analysis);
   const auditIntegrity = verifyAuditTrailIntegrity(savedState.approvals, analysis.hashes.safeTxHash);
@@ -170,64 +168,65 @@ resolver.define('recordApprovalDecision', async ({ payload, context }) => {
   await requireJiraPermissions(['BROWSE_PROJECTS', 'EDIT_ISSUES'], issueKey);
   const decision = p.decision;
   if (decision !== 'APPROVED' && decision !== 'REJECTED') throw new Error('Choose approve or reject.');
-  const existingState = await getIssueSignoffState(issueKey);
-
-  if (!existingState.analysis) {
-    throw new Error('Cannot sign off before a Safe transaction has been decoded on this ticket.');
-  }
-
-  const activeHashes = existingState.analysis.hashes;
-  if (
-    !p.attestedSafeTxHash ||
-    p.attestedSafeTxHash.trim().toLowerCase() !== activeHashes.safeTxHash.toLowerCase()
-  ) {
-    throw new Error(
-      'Attested safeTxHash does not match the currently decoded transaction hash. Refresh the panel and re-verify on your hardware wallet.',
-    );
-  }
-
-  if (decision === 'APPROVED' && p.hardwareWalletVerified !== true) {
-    throw new Error(
-      'Approvers must explicitly confirm they compared the EIP-712 hash on their physical hardware wallet screen.',
-    );
-  }
-
+  const accountId = context.accountId;
   const policy = await getTreasuryPolicy();
-  const currentAnalysis = analyzeSafeTransaction(existingState.analysis.transaction, policy);
-  const audit = verifyAuditTrailIntegrity(existingState.approvals, activeHashes.safeTxHash);
-  if (!audit.chainIntact) throw new Error('The audit chain needs investigation before another decision.');
-  if (decision === 'APPROVED' && currentAnalysis.policyDecision === 'BLOCK') {
-    throw new Error('Policy blocks approval of this transaction. Record a rejection or attach a revised request.');
-  }
+  const displayName = await getJiraUserDisplayName(accountId);
+  const savedState = await updateIssueSignoffState(issueKey, (existingState) => {
+    if (!existingState.analysis) {
+      throw new Error('Cannot sign off before a Safe transaction has been decoded on this ticket.');
+    }
 
-  const displayName = await getJiraUserDisplayName(context.accountId);
-  const previousDigest =
-    existingState.approvals.length > 0
-      ? existingState.approvals[existingState.approvals.length - 1].recordDigest
-      : undefined;
+    const activeHashes = existingState.analysis.hashes;
+    if (
+      !p.attestedSafeTxHash ||
+      p.attestedSafeTxHash.trim().toLowerCase() !== activeHashes.safeTxHash.toLowerCase()
+    ) {
+      throw new Error(
+        'Attested safeTxHash does not match the currently decoded transaction hash. Refresh the panel and re-verify on your hardware wallet.',
+      );
+    }
 
-  const newRecord = createAuditApprovalRecord({
-    issueKey,
-    accountId: context.accountId,
-    displayName,
-    decision,
-    attestedSafeTxHash: activeHashes.safeTxHash,
-    attestedDomainSeparator: activeHashes.domainSeparator,
-    attestedMessageHash: activeHashes.messageHash,
-    hardwareWalletVerified: Boolean(p.hardwareWalletVerified),
-    note: p.note,
-    previousDigest,
+    if (decision === 'APPROVED' && p.hardwareWalletVerified !== true) {
+      throw new Error(
+        'Approvers must explicitly confirm they compared the EIP-712 hash on their physical hardware wallet screen.',
+      );
+    }
+
+    const currentAnalysis = analyzeSafeTransaction(existingState.analysis.transaction, policy);
+    const audit = verifyAuditTrailIntegrity(existingState.approvals, activeHashes.safeTxHash);
+    if (!audit.chainIntact) throw new Error('The audit chain needs investigation before another decision.');
+    if (decision === 'APPROVED' && currentAnalysis.policyDecision === 'BLOCK') {
+      throw new Error('Policy blocks approval of this transaction. Record a rejection or attach a revised request.');
+    }
+
+    const previousDigest =
+      existingState.approvals.length > 0
+        ? existingState.approvals[existingState.approvals.length - 1].recordDigest
+        : undefined;
+
+    const newRecord = createAuditApprovalRecord({
+      issueKey,
+      accountId,
+      displayName,
+      decision,
+      attestedSafeTxHash: activeHashes.safeTxHash,
+      attestedDomainSeparator: activeHashes.domainSeparator,
+      attestedMessageHash: activeHashes.messageHash,
+      hardwareWalletVerified: Boolean(p.hardwareWalletVerified),
+      note: p.note,
+      previousDigest,
+    });
+
+    const nextApprovals = [...existingState.approvals, newRecord];
+    return {
+      ...existingState,
+      updatedBy: accountId,
+      analysis: currentAnalysis,
+      approvals: nextApprovals,
+    };
   });
 
-  const nextApprovals = [...existingState.approvals, newRecord];
-  const savedState = await saveIssueSignoffState({
-    ...existingState,
-    updatedBy: context.accountId,
-    analysis: currentAnalysis,
-    approvals: nextApprovals,
-  });
-
-  const auditIntegrity = verifyAuditTrailIntegrity(savedState.approvals, activeHashes.safeTxHash);
+  const auditIntegrity = verifyAuditTrailIntegrity(savedState.approvals, savedState.analysis?.hashes.safeTxHash);
 
   return {
     issueKey,

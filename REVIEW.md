@@ -4,23 +4,23 @@
 
 ## Stage Two
 
-Scores reflect the checked-out entry at `9d8b351` and the local revision in this review. Each criterion carries equal weight. [Judging rules](https://codegeist2026.devpost.com/rules)
+The columns show the initial entry (`9d8b351`), first review (`33d6f1a`), and current local revision. Each criterion carries equal weight. [Judging rules](https://codegeist2026.devpost.com/rules)
 
-| Criterion | Before | After | Judge’s reasoning |
-|---|---:|---:|---|
-| Technological Implementation | 5 | 7 | Independent transaction vectors and nested-call decoding demonstrate depth. Caller permission checks and URL-bound hash verification now support the central promise. Concurrent ticket writes remain a concern. |
-| Design | 5 | 7 | The clean and blocked paths now give the reviewer different available actions. The requester sees a transaction summary, and editing a preview invalidates the attached form value. Hosted screens remain unobserved. |
-| Potential Impact | 6 | 6 | A treasury operator has a concrete decision and a finance-specific reason to seek an independent check. There are no observed reviewer outcomes, adoption figures or measured improvement. |
-| Innovation | 7 | 7 | The distinctive combination is matching the signing digest to a Jira decision and having an agent explain decoded evidence. No comparison establishes exclusivity. |
-| Presentation | 3 | 5 | The revised pitch and three-minute shot list follow one payroll decision and its counterexample. There is no recorded demonstration to judge. |
-| **Equal-weight mean** | **5.2** | **6.4** | **26 → 32 out of 50** |
+| Criterion | Initial | First review | Current | Judge’s reasoning |
+|---|---:|---:|---:|---|
+| Technological Implementation | 5 | 7 | 8 | Conditional writes now preserve concurrent decisions and refuse stale hashes under forced interleavings. Live Forge storage and Rovo remain untested. |
+| Design | 5 | 7 | 7 | Requesters and reviewers see distinct evidence and actions. Hosted usability remains unobserved. |
+| Potential Impact | 6 | 6 | 7 | The pitch identifies actual disbursement roles, a documented proposal failure and a repeatable local outcome. The proposed pilot measures decision accuracy, unsafe approvals and review time. No treasury team has supplied pilot results. |
+| Innovation | 7 | 7 | 7 | The signing digest connects a treasury decision to a Jira record and an agent explanation. No comparison establishes exclusivity. |
+| Presentation | 3 | 5 | 5 | The script connects the treasury roles to an observable decision, but public footage is still missing. |
+| **Equal-weight mean** | **5.2** | **6.4** | **6.8** | **34 out of 50** |
 
 ## Five concrete weaknesses, in order of review priority
 
 1. **Caller authority was missing from privileged operations. Fixed locally.** The same resolver served portal, issue and admin panels. Ticket operations trusted a supplied key, and policy writes had no administrator check. Ticket reads and writes now check the caller’s Jira permissions before accessing ticket state, including through Rovo. Policy management requires Jira administration. The portal verifies the caller can read that JSM request and returns a reduced summary. The assumed reviewer role is a Jira user with browse and edit rights on that issue. A site owner must scope those rights to its treasury reviewers. [Jira permissions](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-permissions/) · [JSM requests](https://developer.atlassian.com/cloud/jira/service-desk/rest/api-group-request/)
 2. **Evidence could change between a link, preview and approval. Fixed locally for those paths.** The service response’s hash took precedence over the requested URL hash, the portal discarded the claimed hash, and a policy BLOCK still allowed an approval. The requested digest now survives lookup and portal binding. Discovery reads the app’s own property. The decision handler recomputes current policy, checks audit integrity and rejects an approval on BLOCK. A reviewer can still record a rejection. Regression checks cover a different valid transaction returned for the requested URL as well as both decisions on a blocked ticket. [Forge portal property contract](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-service-management-portal-request-create-property-panel/)
 3. **The pitch claimed more than a reviewer could demonstrate. Fixed in the submission materials.** The original copy promised device attestation and a cold-decode benchmark, and the script asked a presenter to check a hardware-comparison box without showing a device. DEVPOST.md and VIDEO.md now follow a routine payout and a suspicious request to different decisions. The closing shot shows a rejection tied to a hash. A reviewer’s checkbox records a personal statement. The failed-payment scenario is an example. The incident motivating it has a separately attributed source. [FBI advisory](https://www.ic3.gov/PSA/2025/PSA250226)
-4. **Ticket writes can still race. Open.** The approval array and transaction share a KVS record. Two simultaneous signers, or a post-review write overlapping an approval, can overwrite one another with an internally consistent shorter history. Ordinary reads of an existing analysis no longer rewrite it. A production pilot needs conditional writes or serialized mutations with a concurrency test, plus a decision about which treasury role may approve.
+4. **Concurrent ticket writes could erase approvals. Fixed locally.** Every ticket mutation now uses a versioned custom entity and a conditional Forge transaction. Integration tests schedule two signers together, replace a transaction during a decision, interleave a Rovo post and an approval, and lose a commit acknowledgement. A legacy KVS ticket moves on its first successful conditional write. Repeat these checks against hosted storage on installation. [Forge custom entity transactions](https://developer.atlassian.com/platform/forge/storage-reference/entities-transactions/)
 5. **Judges still cannot independently exercise the hosted flow from this package. Open.** Verify both an ordinary JSM customer and a licensed reviewer on a clean installation, exercise live Rovo confirmation and comment posting, and check whether the read-only risk field actually updates through the current issue-edit path. Provide the installation URL and publicly visible YouTube footage. The local Jira mocks cannot establish those outcomes. [Submission requirements](https://codegeist2026.devpost.com/rules) · [Forge distribution](https://developer.atlassian.com/platform/forge/distribute-your-apps/)
 
 ## Multiple submissions
@@ -29,4 +29,4 @@ Scores reflect the checked-out entry at `9d8b351` and the local revision in this
 
 ## Local evidence
 
-Reviewed the requested submission files, source and tests, sibling entry, and supplied Codegeist facts. Ran all 19 tests across four files, strict TypeScript, offline Forge manifest validation, 16 offline vendor lint rules and all frontend/backend bundles. All passed. The offline seeder returned PASS, BLOCK, ESCALATE, BLOCK and BLOCK for the five presets in order. The Forge/Jira integration tests use mocks. The review did not observe an installation, a hardware display, an actual payment, a Rovo conversation or a public submission.
+Reviewed the requested submission files, source and tests, sibling entry, and supplied Codegeist facts. Ran all 24 tests across four files, strict TypeScript, offline Forge manifest validation, 16 offline vendor lint rules and all frontend/backend bundles. All passed. The offline seeder returned PASS, BLOCK, ESCALATE, BLOCK and BLOCK for the five presets in order. The Forge/Jira integration tests use mocks. The review did not observe an installation, a hardware display, an actual payment, a Rovo conversation or a public submission.
