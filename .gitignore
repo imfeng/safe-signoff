@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Build & coverage outputs
+dist/
+build/
+coverage/
+.forge/
+
+# Secrets & environment files (NEVER commit credentials)
+.env
+.env.*
+.forge-env
+*.pem
+*.key
+
+# OS & editor files
+.DS_Store
+*.log
+npm-debug.log*
+.idea/
+.vscode/
