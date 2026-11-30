@@ -1,6 +1,6 @@
 # Safe Sign-off — Deterministic Crypto Treasury Change-Control for Jira Service Management & Rovo
 
-**Safe Sign-off** brings institutional-grade, out-of-band change-control for [Safe](https://safe.global) multisig treasuries directly into **Jira Service Management (JSM)** and **Atlassian Rovo**.
+**Safe Sign-off** brings out-of-band change-control for [Safe](https://safe.global) multisig treasuries directly into **Jira Service Management (JSM)** and **Atlassian Rovo**.
 
  Built for **Codegeist 2026**:
 - **Grand Prize Category:** Apps for Specialized Industries (*Finance, Institutional Custody & Digital Asset Treasury Operations*)
@@ -38,7 +38,7 @@ In **February 2025**, attackers compromised a Safe{Wallet} developer workstation
 │  │  • Decoded Calls & Nested MultiSend Operations                         │  │
 │  │  • EIP-712 SafeTxHash + Domain Hash + Message Hash (Hardware Match)    │  │
 │  │  • Deterministic Risk Flags & Policy Violations                        │  │
-│  │  • Hardware-Attested Signer Approvals (Keccak-256 Hash-Chained Audit)  │  │
+│  │  • Reviewer-Reported Hardware Checks (Keccak-256 Hash-Chained Audit)  │  │
 │  └──────────────────────────────────▲─────────────────────────────────────┘  │
 └─────────────────────────────────────┼────────────────────────────────────────┘
                                       │ @forge/bridge (UI Kit Resolvers)
@@ -117,7 +117,7 @@ nvm use
 # Install dependencies
 npm install
 
-# Run full unit + mocked Forge integration suite (17 tests across 4 files, 100% offline)
+# Run full unit + mocked Forge integration suite (19 tests across 4 files, 100% offline)
 npm test
 
 # Run strict TypeScript check
@@ -173,14 +173,14 @@ npm run seed:demo
 2. **Submit a `"Treasury transaction approval"` Request (JSM Portal):**
    - In your JSM project (**Project settings -> Request types**), create or open a request type named **`Treasury transaction approval`**.
    - Open the Customer Portal form: Safe Sign-off's property panel renders automatically inside the form.
-   - Click **Load Preset** (e.g., *Bybit-Style Malicious DelegateCall* or *Routine USDC Vendor Payout*) or paste any raw Safe JSON / EIP-712 payload / `api.safe.global` transaction URL, preview the instant deterministic `SafeTxHash` and risk flags, and submit the request.
+   - Select a preset (e.g., *Bybit-Style Malicious DelegateCall* or *Routine USDC Vendor Payout*) or paste any raw Safe JSON / EIP-712 payload / `api.safe.global` transaction URL, preview the instant deterministic `SafeTxHash` and risk flags, and submit the request.
 3. **Inspect & Sign Off in JSM Agent View (`jira:issuePanel`):**
    - Open the created issue in Jira / JSM Agent View and open the **Safe Sign-off — Approval Checklist** panel.
    - Verify the **SafeTxHash (EIP-712)**, **Domain Hash**, and **Message Hash** against what a Ledger / Trezor / Keystone hardware wallet displays during EIP-712 signing.
    - Review decoded calls (including unpacked nested `MultiSend` operations) and risk flags (`UNTRUSTED_DELEGATECALL`, `DELEGATECALL_SELECTOR_SPOOFING`, `PROXY_IMPLEMENTATION_UPGRADE`, `APPROVE_UNLIMITED`, `VALUE_ABOVE_POLICY_LIMIT`, `ADDRESS_NOT_IN_ALLOWLIST`, `NONCE_GAP`, etc.).
    - Check the hardware-verification attestation box and click **Approve Hash** (or **Reject Transaction**) to append a Keccak-256 hash-chained audit record.
 4. **Invoke the Rovo Agent (`Safe Sign-off Reviewer`) & Reusable Skill/Actions:**
-   - Open **Rovo Chat** on the ticket (or assign/mention **Safe Sign-off Reviewer**) and ask:
+   - Open **Rovo Chat** on the ticket (and select **Safe Sign-off Reviewer**) and ask:
      > *"Review this treasury transaction ticket against our policy, explain every risk flag for a non-solidity CFO, and post the formal review to the issue."*
    - Watch the agent invoke `evaluate-treasury-ticket` and `post-treasury-review` to update the **Treasury Risk Level** custom field (`LOW` / `MEDIUM` / `HIGH` / `CRITICAL`) and post a structured review comment containing the exact `SafeTxHash` and remediation checklist.
    - Because `decode-safe-transaction`, `evaluate-treasury-ticket`, and `post-treasury-review` are declared as standalone Forge `action` modules alongside `rovo:skill` (`safe-treasury-review-playbook`) and `rovo:mcp` (`safe-signoff-mcp-tools`), **any** custom Rovo agent on your site can reuse Safe Sign-off's deterministic decoder.

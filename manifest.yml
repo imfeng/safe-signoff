@@ -10,6 +10,7 @@ modules:
 
   jiraServiceManagement:portalRequestCreatePropertyPanel:
     - key: treasury-tx-portal-create
+      unlicensedAccess: [customer, unlicensed]
       resource: portal-create-ui
       resolver:
         function: main-resolver
@@ -208,6 +209,7 @@ permissions:
     - read:jira-work
     - write:jira-work
     - read:jira-user
+    - read:servicedesk-request
   external:
     fetch:
       backend:

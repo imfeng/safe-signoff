@@ -23,6 +23,7 @@ interface PortalDetailResponse {
 const PortalDetailPanelApp: React.FC = () => {
   const productContext = useProductContext();
   const requestKey = (productContext?.extension as { request?: { key?: string } } | undefined)?.request?.key;
+  const [unavailable, setUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<PortalDetailResponse | null>(null);
 
@@ -31,10 +32,15 @@ const PortalDetailPanelApp: React.FC = () => {
       setLoading(false);
       return;
     }
-    callResolver<PortalDetailResponse>('getIssueState', { issueKey: requestKey })
-      .then((res) => setData(res))
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
+    let active = true;
+    setLoading(true);
+    setUnavailable(false);
+    setData(null);
+    callResolver<PortalDetailResponse>('getPortalSummary', { issueKey: requestKey })
+      .then((res) => { if (active) setData(res); })
+      .catch(() => { if (active) setUnavailable(true); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [requestKey]);
 
   if (loading) {
@@ -44,6 +50,10 @@ const PortalDetailPanelApp: React.FC = () => {
         <Text>Loading Treasury Transaction Verification Status...</Text>
       </Inline>
     );
+  }
+
+  if (unavailable) {
+    return <EmptyState header="Review unavailable" description="Ask a service agent to check access and the transaction attached to this request." />;
   }
 
   const analysis = data?.state.analysis;

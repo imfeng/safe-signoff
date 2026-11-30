@@ -82,9 +82,9 @@ export const VerdictBanner: React.FC<{
           <Badge appearance={analysis.riskScore >= 50 ? 'danger' : analysis.riskScore > 0 ? 'warning' : 'success'}>
             {analysis.riskScore}
           </Badge>
-          <Text>Hardware Sign-offs:</Text>
+          <Text>Reviewer attestations:</Text>
           <Lozenge appearance={validApprovals >= requiredApprovals ? 'success' : 'information'}>
-            {`${validApprovals} / ${requiredApprovals} VERIFIED`}
+            {`${validApprovals} / ${requiredApprovals} recorded`}
           </Lozenge>
         </Inline>
         <Text>{`Evaluated offline against "${policyName}" • Total Native Outflow: ${analysis.aggregates.totalNativeValueEth} • Operations: ${analysis.aggregates.totalCallCount}`}</Text>

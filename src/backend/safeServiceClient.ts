@@ -58,7 +58,7 @@ export async function fetchTransactionFromSafeService(
 
   return {
     ...normalized,
-    claimedSafeTxHash: normalized.claimedSafeTxHash ?? parsedUrl.safeTxHash,
+    claimedSafeTxHash: parsedUrl.safeTxHash,
     sourceUrl: parsedUrl.originalUrl,
   };
 }

@@ -10,15 +10,10 @@ export function issueStateKey(issueKey: string): string {
 }
 
 export async function getTreasuryPolicy(): Promise<TreasuryPolicy> {
-  try {
-    const stored = (await kvs.get(POLICY_STORAGE_KEY)) as Partial<TreasuryPolicy> | undefined;
-    if (!stored || typeof stored !== 'object') {
-      return createDefaultTreasuryPolicy();
-    }
-    return sanitizeTreasuryPolicy(stored, stored.updatedBy);
-  } catch {
-    return createDefaultTreasuryPolicy();
-  }
+  const stored = (await kvs.get(POLICY_STORAGE_KEY)) as Partial<TreasuryPolicy> | undefined;
+  return stored === undefined
+    ? createDefaultTreasuryPolicy()
+    : sanitizeTreasuryPolicy(stored, stored.updatedBy);
 }
 
 export async function saveTreasuryPolicy(
@@ -62,16 +57,12 @@ export async function saveSafeServiceApiKey(apiKey: string): Promise<void> {
 export async function getIssueSignoffState(issueKey: string): Promise<IssueSignoffState> {
   const normalizedKey = issueKey.trim().toUpperCase();
   const key = issueStateKey(normalizedKey);
-  try {
-    const stored = (await kvs.get(key)) as IssueSignoffState | undefined;
-    if (stored && typeof stored === 'object' && stored.issueKey) {
-      return {
-        ...stored,
-        approvals: Array.isArray(stored.approvals) ? stored.approvals : [],
-      };
+  const stored = (await kvs.get(key)) as IssueSignoffState | undefined;
+  if (stored !== undefined) {
+    if (stored.issueKey !== normalizedKey || !Array.isArray(stored.approvals)) {
+      throw new Error('Invalid stored ticket record. Review its history before continuing.');
     }
-  } catch {
-    // Return empty initialized state if none exists
+    return stored;
   }
   return {
     issueKey: normalizedKey,

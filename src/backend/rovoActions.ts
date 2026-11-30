@@ -3,6 +3,7 @@ import { normalizeSafeTransaction, parseSafeTransactionJson } from '../core/pars
 import { IssueSignoffState, NormalizedSafeTransaction, SafeOperation, SafeSignoffAnalysis, SafeVersion } from '../core/types';
 import {
   assertValidIssueKey,
+  requireJiraPermissions,
   extractTransactionFromJiraIssue,
   getJiraUserDisplayName,
   postStructuredReviewComment,
@@ -15,6 +16,8 @@ import {
   getTreasuryPolicy,
   saveIssueSignoffState,
 } from './storage';
+
+export class MissingTicketTransaction extends Error {}
 
 export interface RovoActionContext {
   accountId?: string;
@@ -84,7 +87,7 @@ export async function parseInputToNormalizedTx(input: {
       to: input.to,
       value: input.value ?? '0',
       data: input.data ?? '0x',
-      operation: (Number(input.operation ?? 0) === 1 ? 1 : 0) as SafeOperation,
+      operation: Number(input.operation ?? 0) as SafeOperation,
       nonce: Number(input.nonce ?? 0),
       safeVersion: (input.safeVersion as SafeVersion | undefined) ?? '1.4.1',
       expectedCurrentNonce: input.expectedCurrentNonce,
@@ -111,17 +114,13 @@ export async function ensureTicketSignoffEvaluation(issueKey: string): Promise<{
   if (existingState.analysis) {
     // Re-evaluate against latest policy while preserving deterministic tx parameters
     const refreshedAnalysis = analyzeSafeTransaction(existingState.analysis.transaction, policy);
-    const updatedState = await saveIssueSignoffState({
-      ...existingState,
-      analysis: refreshedAnalysis,
-    });
-    return { state: updatedState, analysis: refreshedAnalysis };
+    return { state: { ...existingState, analysis: refreshedAnalysis }, analysis: refreshedAnalysis };
   }
 
   // Auto-discover from JSM Customer Portal entity property or issue description
   const discovered = await extractTransactionFromJiraIssue(validKey);
   if (!discovered) {
-    throw new Error(
+    throw new MissingTicketTransaction(
       `No Safe transaction is attached to ${validKey} yet. Paste a Safe transaction or Safe Transaction Service URL in the request description or in the "Safe Sign-off Checklist" panel.`,
     );
   }
@@ -216,6 +215,7 @@ export async function evaluateTreasuryTicketAction(
   _context?: RovoActionContext,
 ) {
   const issueKey = resolveIssueKeyFromPayload(payload.issueKey, payload.context);
+  await requireJiraPermissions(['BROWSE_PROJECTS'], issueKey);
   const policy = await getTreasuryPolicy();
   const { state, analysis } = await ensureTicketSignoffEvaluation(issueKey);
   const auditSummary = verifyAuditTrailIntegrity(state.approvals, analysis.hashes.safeTxHash);
@@ -247,7 +247,8 @@ export async function evaluateTreasuryTicketAction(
     plainEnglishSummary: analysis.plainEnglishSummary,
     auditStatus: {
       ...auditSummary,
-      approvalsMet: auditSummary.validCountForActiveHash >= policy.requiredJiraApprovals,
+      approvalsMet: analysis.policyDecision !== 'BLOCK' && auditSummary.chainIntact &&
+        auditSummary.rejectionsForActiveHash === 0 && auditSummary.validCountForActiveHash >= policy.requiredJiraApprovals,
       approvals: state.approvals,
     },
   };
@@ -268,6 +269,7 @@ export async function postTreasuryReviewAction(
   context?: RovoActionContext,
 ) {
   const issueKey = resolveIssueKeyFromPayload(payload.issueKey, payload.context);
+  await requireJiraPermissions(['BROWSE_PROJECTS', 'EDIT_ISSUES', 'ADD_COMMENTS'], issueKey);
   const { state, analysis } = await ensureTicketSignoffEvaluation(issueKey);
 
   const callerName = context?.accountId

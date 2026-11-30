@@ -4,6 +4,7 @@ const mockKvsStore = new Map<string, unknown>();
 const mockSecretStore = new Map<string, string>();
 const mockJiraCalls: Array<{ url: string; method: string; body?: unknown }> = [];
 
+let mockGrantPermissions = true;
 let mockIssueDescriptionJson: string | null = null;
 let mockPortalPropertyPayload: Record<string, unknown> | null = null;
 
@@ -31,6 +32,14 @@ vi.mock('@forge/api', () => {
     const method = init?.method ?? 'GET';
     const parsedBody = init?.body ? JSON.parse(init.body) : undefined;
     mockJiraCalls.push({ url, method, body: parsedBody });
+
+    if (url.startsWith('/rest/servicedeskapi/request/')) return { ok: mockGrantPermissions };
+    if (url.startsWith('/rest/api/3/mypermissions?')) {
+      const names = new URL(url, 'https://jira.invalid').searchParams.get('permissions')!.split(',');
+      return { ok: true, json: async () => ({
+        permissions: Object.fromEntries(names.map(name => [name, { havePermission: mockGrantPermissions }])),
+      }) };
+    }
 
     if (url.startsWith('/rest/api/3/user?accountId=')) {
       const accountId = url.split('=')[1];
@@ -117,9 +126,15 @@ vi.mock('@forge/api', () => {
 
   return {
     default: {
-      asApp: () => ({ requestJira }),
+      asApp: () => ({ requestJira: (url: string, init?: { method?: string; body?: string }) => {
+        if (url.includes('/mypermissions') || url.includes('/servicedeskapi/request/')) {
+          throw new Error('Caller access checks must run asUser');
+        }
+        return requestJira(url, init);
+      } }),
       asUser: () => ({ requestJira }),
     },
+    getAppContext: () => ({ appAri: { appId: "portal-prop-1" } }),
     route,
     fetch: vi.fn(),
   };
@@ -137,11 +152,45 @@ import { resolverHandler } from '../src/backend/resolvers';
 
 describe('Forge Rovo Actions, UI Kit Resolvers, and Allowlisted Safe Service Client (Mocked Atlassian APIs)', () => {
   beforeEach(() => {
+    mockGrantPermissions = true;
     mockKvsStore.clear();
     mockSecretStore.clear();
     mockJiraCalls.length = 0;
     mockIssueDescriptionJson = null;
     mockPortalPropertyPayload = null;
+  });
+
+  it('requires caller permissions before accessing issue records or changing policy', async () => {
+    mockGrantPermissions = false;
+    for (const functionKey of ['getIssueState', 'recordApprovalDecision', 'analyzeAndAttachTransaction',
+      'getPolicyConfig', 'savePolicyConfig', 'resetPolicyDefaults', 'postReviewToJira']) {
+      await expect(resolverHandler({
+        call: { functionKey, payload: { issueKey: 'TREAS-42' } }, context: {} as never,
+      }, { principal: { accountId: 'reader' } })).rejects.toThrow(/permission/);
+    }
+    await expect(evaluateTreasuryTicketAction({ issueKey: 'TREAS-42' })).rejects.toThrow(/permission/);
+    await expect(postTreasuryReviewAction({ issueKey: 'TREAS-42' })).rejects.toThrow(/permission/);
+    expect(mockKvsStore.size).toBe(0);
+    expect(mockJiraCalls.every(call => call.url.startsWith('/rest/api/3/mypermissions?'))).toBe(true);
+  });
+
+  it('limits portal results to the request summary and checks caller access on cached reads', async () => {
+    mockPortalPropertyPayload = { ...SAFE_TRANSACTION_PRESETS[0].input };
+    // The portal persists the normalized transaction, including an independent digest.
+    const claimedSafeTxHash = '0x' + '12'.repeat(32);
+    mockPortalPropertyPayload.claimedSafeTxHash = claimedSafeTxHash;
+    const read = () => resolverHandler({
+      call: { functionKey: 'getPortalSummary', payload: { issueKey: 'TREAS-42' } }, context: {} as never,
+    }, { principal: { accountId: 'customer' } });
+    const summary = await read() as { state: Record<string, unknown>; policy: Record<string, unknown> };
+    expect(Object.keys(summary.state)).toEqual(['analysis']);
+    expect(summary.state.analysis).toMatchObject({
+      policyDecision: 'BLOCK', transaction: { claimedSafeTxHash },
+      riskFlags: expect.arrayContaining([expect.objectContaining({ code: 'HASH_MISMATCH_TAMPERING' })]),
+    });
+    expect(Object.keys(summary.policy).sort()).toEqual(['policyName', 'requiredJiraApprovals']);
+    mockGrantPermissions = false;
+    await expect(read()).rejects.toThrow(/request access/i);
   });
 
   it('executes Rovo decodeSafeTransactionAction deterministically on raw Safe JSON', async () => {
@@ -264,6 +313,15 @@ describe('Forge Rovo Actions, UI Kit Resolvers, and Allowlisted Safe Service Cli
 
     expect(secondSignoff.auditIntegrity.chainIntact).toBe(true);
     expect(secondSignoff.auditIntegrity.validCountForActiveHash).toBe(2);
+
+    const blocked = await invokeResolver('analyzeAndAttachTransaction', {
+      issueKey: 'TREAS-77', ...SAFE_TRANSACTION_PRESETS[1].input,
+    }) as typeof attachRes;
+    const decision = { issueKey: 'TREAS-77', decision: 'APPROVED', hardwareWalletVerified: true,
+      attestedSafeTxHash: blocked.state.analysis.hashes.safeTxHash };
+    await expect(invokeResolver('recordApprovalDecision', decision)).rejects.toThrow(/policy blocks/i);
+    await expect(invokeResolver('recordApprovalDecision', { ...decision, decision: 'REJECTED' })).resolves.toBeDefined();
+
   });
 
   it('fetches from allowlisted api.safe.global and detects gateway tampering if returned payload disagrees with URL safeTxHash', async () => {
@@ -282,6 +340,17 @@ describe('Forge Rovo Actions, UI Kit Resolvers, and Allowlisted Safe Service Cli
     });
     expect(fetched.safeAddress).toBe(fixture.rawApiPayload.safe);
     expect(fetched.claimedSafeTxHash).toBe(fixture.expectedSafeTxHash);
+
+    const otherFixture = realMainnetFixtures[0];
+    const substituted = await fetchTransactionFromSafeService(validUrl, {
+      fetchImpl: vi.fn(async () => ({
+        ok: true, text: async () => JSON.stringify(otherFixture.rawApiPayload),
+      })) as unknown as typeof fetch,
+    });
+    const { analyzeSafeTransaction: analyze } = await import('../src/core');
+    expect(substituted.claimedSafeTxHash).toBe(fixture.expectedSafeTxHash);
+    expect(analyze(substituted).policyDecision).toBe('BLOCK');
+    expect(analyze(substituted).riskFlags.map(flag => flag.code)).toContain('HASH_MISMATCH_TAMPERING');
 
     // Simulate compromised Safe Gateway returning altered `to` address for the same URL hash!
     const tamperedPayload = {

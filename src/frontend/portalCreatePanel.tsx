@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
@@ -39,20 +39,30 @@ const PortalCreatePanelApp: React.FC = () => {
       .catch(() => setPresets([]));
   }, []);
 
-  const syncPortalProperty = async (payloadObj: Record<string, unknown>, valid: boolean) => {
-    try {
-      await view.submit({
-        fields: [{ key: 'safe-signoff-payload', value: payloadObj }],
-        isValid: valid,
-      });
-    } catch {
-      // No-op outside customer portal create context
-    }
+  const revision = useRef(0);
+  const pendingSubmission = useRef(Promise.resolve());
+  const syncPortalProperty = (value: Record<string, unknown>, isValid: boolean) => {
+    const submit = pendingSubmission.current.then(async () => {
+      await view.submit({ fields: [{ key: 'safe-signoff-payload', value }], isValid });
+    });
+    pendingSubmission.current = submit.catch(() => {});
+    return submit;
+  };
+
+  const invalidatePreview = () => {
+    if (!revision.current) return;
+    revision.current++;
+    setPreview(null);
+    setPreviewError('Preview your changes before submitting this request.');
+    void syncPortalProperty({}, false).catch(() => setPreviewError('Could not update the request form. Reload before submitting.'));
   };
 
   const handlePreviewAndBind = async (overridePayload?: Record<string, unknown>) => {
+    const currentRevision = ++revision.current;
+    setPreview(null);
     setPreviewError(null);
     try {
+      await syncPortalProperty({}, false);
       const reqPayload =
         overridePayload ??
         (inputMode === 'raw'
@@ -71,32 +81,14 @@ const PortalCreatePanelApp: React.FC = () => {
             });
 
       const res = await callResolver<{ analysis: SafeSignoffAnalysis }>('previewTransaction', reqPayload);
-      setPreview(res.analysis);
-
-      const tx = res.analysis.transaction;
-      await syncPortalProperty(
-        {
-          safeAddress: tx.safeAddress,
-          chainId: tx.chainId,
-          to: tx.to,
-          value: tx.value,
-          data: tx.data,
-          operation: tx.operation,
-          safeTxGas: tx.safeTxGas,
-          baseGas: tx.baseGas,
-          gasPrice: tx.gasPrice,
-          gasToken: tx.gasToken,
-          refundReceiver: tx.refundReceiver,
-          nonce: tx.nonce,
-          safeVersion: tx.safeVersion,
-          expectedCurrentNonce: tx.expectedCurrentNonce,
-        },
-        true,
-      );
+      if (currentRevision !== revision.current) return;
+      await syncPortalProperty({ ...res.analysis.transaction }, true);
+      if (currentRevision === revision.current) setPreview(res.analysis);
     } catch (err) {
+      if (currentRevision !== revision.current) return;
       setPreview(null);
       setPreviewError((err as Error).message);
-      await syncPortalProperty({}, false);
+      await syncPortalProperty({}, false).catch(() => setPreviewError('Could not update the request form. Reload before submitting.'));
     }
   };
 
@@ -141,11 +133,11 @@ const PortalCreatePanelApp: React.FC = () => {
       <Inline space="space.100">
         <Button
           appearance={inputMode === 'structured' ? 'primary' : 'default'}
-          onClick={() => setInputMode('structured')}
+          onClick={() => { invalidatePreview(); setInputMode('structured'); }}
         >
           Structured Safe Fields
         </Button>
-        <Button appearance={inputMode === 'raw' ? 'primary' : 'default'} onClick={() => setInputMode('raw')}>
+        <Button appearance={inputMode === 'raw' ? 'primary' : 'default'} onClick={() => { invalidatePreview(); setInputMode('raw'); }}>
           Paste Safe JSON or URL
         </Button>
       </Inline>
@@ -157,7 +149,7 @@ const PortalCreatePanelApp: React.FC = () => {
             id="portal-raw-input"
             placeholder="https://app.safe.global/transactions/tx?safe=eth:0x...&id=multisig_0x..._0x... or raw Safe JSON"
             value={rawInput}
-            onChange={(e) => setRawInput(e.target.value)}
+            onChange={(e) => { invalidatePreview(); setRawInput(e.target.value); }}
           />
         </Box>
       ) : (
@@ -166,20 +158,20 @@ const PortalCreatePanelApp: React.FC = () => {
           <Textfield
             id="portal-safe-addr"
             value={safeAddress}
-            onChange={(e) => setSafeAddress(e.target.value)}
+            onChange={(e) => { invalidatePreview(); setSafeAddress(e.target.value); }}
           />
           <Inline space="space.150">
             <Box>
               <Label labelFor="portal-chain-id">Chain ID (1=Mainnet, 8453=Base, 42161=Arb)</Label>
-              <Textfield id="portal-chain-id" value={chainId} onChange={(e) => setChainId(e.target.value)} />
+              <Textfield id="portal-chain-id" value={chainId} onChange={(e) => { invalidatePreview(); setChainId(e.target.value); }} />
             </Box>
             <Box>
               <Label labelFor="portal-op">Operation (0=CALL, 1=DELEGATECALL)</Label>
-              <Textfield id="portal-op" value={operation} onChange={(e) => setOperation(e.target.value)} />
+              <Textfield id="portal-op" value={operation} onChange={(e) => { invalidatePreview(); setOperation(e.target.value); }} />
             </Box>
             <Box>
               <Label labelFor="portal-nonce">Safe Nonce</Label>
-              <Textfield id="portal-nonce" value={nonce} onChange={(e) => setNonce(e.target.value)} />
+              <Textfield id="portal-nonce" value={nonce} onChange={(e) => { invalidatePreview(); setNonce(e.target.value); }} />
             </Box>
           </Inline>
           <Label labelFor="portal-to">Target Address (to)</Label>
@@ -187,12 +179,12 @@ const PortalCreatePanelApp: React.FC = () => {
             id="portal-to"
             placeholder="0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
             value={toAddress}
-            onChange={(e) => setToAddress(e.target.value)}
+            onChange={(e) => { invalidatePreview(); setToAddress(e.target.value); }}
           />
           <Label labelFor="portal-val">Value (wei)</Label>
-          <Textfield id="portal-val" value={valueWei} onChange={(e) => setValueWei(e.target.value)} />
+          <Textfield id="portal-val" value={valueWei} onChange={(e) => { invalidatePreview(); setValueWei(e.target.value); }} />
           <Label labelFor="portal-data">Calldata (0x hex)</Label>
-          <TextArea id="portal-data" value={calldata} onChange={(e) => setCalldata(e.target.value)} />
+          <TextArea id="portal-data" value={calldata} onChange={(e) => { invalidatePreview(); setCalldata(e.target.value); }} />
         </Stack>
       )}
 
@@ -201,7 +193,7 @@ const PortalCreatePanelApp: React.FC = () => {
       </Button>
 
       {previewError ? (
-        <SectionMessage appearance="error" title="Could Not Decode Transaction">
+        <SectionMessage appearance="error" title="Request preview">
           <Text>{previewError}</Text>
         </SectionMessage>
       ) : null}
@@ -209,7 +201,7 @@ const PortalCreatePanelApp: React.FC = () => {
       {preview ? (
         <SectionMessage
           appearance={verdictAppearance(preview.policyDecision)}
-          title={`Verified Offline — Policy Pre-Check: ${preview.policyDecision}`}
+          title={`Attached transaction — Policy pre-check: ${preview.policyDecision}`}
         >
           <Stack space="space.050">
             <Inline space="space.100" alignBlock="center">

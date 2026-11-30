@@ -649,7 +649,7 @@ export function verifyAuditTrailIntegrity(
 
   return {
     chainIntact,
-    validCountForActiveHash,
+    validCountForActiveHash: chainIntact ? validCountForActiveHash : 0,
     staleHashCount,
     rejectionsForActiveHash,
   };

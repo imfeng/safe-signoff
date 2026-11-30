@@ -98,6 +98,7 @@ const IssuePanelApp: React.FC = () => {
         callResolver<IssuePanelResponse>('getIssueState', { issueKey }),
         callResolver<SafeTransactionPreset[]>('getPresets'),
       ]);
+      setHwVerified(false);
       setBundle(stateRes);
       setPresets(presetList ?? []);
       if (stateRes.state.analysis) {
@@ -413,7 +414,7 @@ const IssuePanelApp: React.FC = () => {
                     <ButtonGroup>
                       <Button
                         appearance="primary"
-                        isDisabled={submitting || !hwVerified}
+                        isDisabled={submitting || !hwVerified || analysis.policyDecision === 'BLOCK' || !auditIntegrity?.chainIntact}
                         onClick={() => handleSignoffDecision('APPROVED')}
                       >
                         Approve & Bind to Hash

@@ -1,4 +1,4 @@
-import api, { route } from '@forge/api';
+import api, { getAppContext, route } from '@forge/api';
 import { verifyAuditTrailIntegrity } from '../core/riskEngine';
 import { AuditApprovalRecord, SafeSignoffAnalysis, SafeTransactionInput } from '../core/types';
 
@@ -10,6 +10,25 @@ export function assertValidIssueKey(issueKey: string): string {
     throw new Error(`Invalid Jira issue key: "${issueKey}"`);
   }
   return trimmed;
+}
+
+type JiraPermission = 'ADMINISTER' | 'BROWSE_PROJECTS' | 'EDIT_ISSUES' | 'ADD_COMMENTS';
+
+export async function requireJiraPermissions(permissions: JiraPermission[], issueKey?: string) {
+  const names = permissions.join(',');
+  const endpoint = issueKey
+    ? route`/rest/api/3/mypermissions?issueKey=${issueKey}&permissions=${names}`
+    : route`/rest/api/3/mypermissions?permissions=${names}`;
+  const response = await api.asUser().requestJira(endpoint);
+  const grants = response.ok ? (await response.json()).permissions : undefined;
+  if (!permissions.every((permission) => grants?.[permission]?.havePermission === true)) {
+    throw new Error('Jira permission required for this operation.');
+  }
+}
+
+export async function requirePortalRequestAccess(issueKey: string) {
+  const response = await api.asUser().requestJira(route`/rest/servicedeskapi/request/${issueKey}`);
+  if (!response.ok) throw new Error('Request access required.');
 }
 
 export async function getJiraUserDisplayName(accountId?: string): Promise<string> {
@@ -58,36 +77,26 @@ export async function extractTransactionFromJiraIssue(
 
   // 1. Check issue entity properties (customer portal request create property panel)
   try {
-    const propsListRes = await api.asApp().requestJira(route`/rest/api/3/issue/${validKey}/properties`, {
-      headers: { Accept: 'application/json' },
-    });
-    if (propsListRes.ok) {
-      const propsList = (await propsListRes.json()) as { keys?: Array<{ key: string }> };
-      for (const item of propsList.keys ?? []) {
-        const propRes = await api
-          .asApp()
-          .requestJira(route`/rest/api/3/issue/${validKey}/properties/${item.key}`, {
-            headers: { Accept: 'application/json' },
-          });
-        if (!propRes.ok) continue;
-        const propBody = (await propRes.json()) as { value?: Record<string, unknown> };
-        const val = propBody?.value;
-        if (!val || typeof val !== 'object') continue;
-
-        const candidate = (val['safe-signoff-payload'] ?? val) as Record<string, unknown>;
-        if (candidate && typeof candidate === 'object') {
-          if (typeof candidate.safeUrl === 'string' && candidate.safeUrl.includes('safe.global')) {
-            return { kind: 'portal_property', safeUrl: candidate.safeUrl };
-          }
-          if (typeof candidate.rawJson === 'string' && candidate.rawJson.trim().startsWith('{')) {
-            return { kind: 'portal_property', rawJson: candidate.rawJson };
-          }
-          if (typeof candidate.safeAddress === 'string' && typeof candidate.to === 'string') {
-            return {
-              kind: 'portal_property',
-              structuredInput: candidate as unknown as SafeTransactionInput,
-            };
-          }
+    const propertyKey = getAppContext().appAri.appId;
+    const response = await api.asApp().requestJira(
+      route`/rest/api/3/issue/${validKey}/properties/${propertyKey}`,
+    );
+    if (response.ok) {
+      const { value } = await response.json();
+      const candidate = value?.['safe-signoff-payload'] ??
+        value?.fields?.find((field: {key?: string}) => field.key === 'safe-signoff-payload')?.value;
+      if (candidate && typeof candidate === 'object') {
+        if (typeof candidate.safeUrl === 'string' && candidate.safeUrl.includes('safe.global')) {
+          return { kind: 'portal_property', safeUrl: candidate.safeUrl };
+        }
+        if (typeof candidate.rawJson === 'string' && candidate.rawJson.trim().startsWith('{')) {
+          return { kind: 'portal_property', rawJson: candidate.rawJson };
+        }
+        if (typeof candidate.safeAddress === 'string' && typeof candidate.to === 'string') {
+          return {
+            kind: 'portal_property',
+            structuredInput: candidate as unknown as SafeTransactionInput,
+          };
         }
       }
     }
@@ -391,12 +400,13 @@ export async function setTicketRiskAssessment(
     }
 
     // First clean old safe-* labels, then add the current verdict + severity labels
-    await api.asApp().requestJira(route`/rest/api/3/issue/${validKey}`, {
+    const editResult = await api.asApp().requestJira(route`/rest/api/3/issue/${validKey}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updatePayload),
     });
 
+    if (!editResult.ok) updatedCustomFieldId = undefined;
     const addLabelsRes = await api.asApp().requestJira(route`/rest/api/3/issue/${validKey}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -408,6 +418,7 @@ export async function setTicketRiskAssessment(
     });
     updatedLabels = addLabelsRes.ok;
   } catch {
+    updatedCustomFieldId = undefined;
     // Non-fatal if issue permissions restrict label edits
   }
 

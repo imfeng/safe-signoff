@@ -8,11 +8,13 @@ import {
 import { TreasuryPolicy } from '../core/types';
 import {
   assertValidIssueKey,
+  requireJiraPermissions,
+  requirePortalRequestAccess,
   getJiraUserDisplayName,
   postStructuredReviewComment,
   setTicketRiskAssessment,
 } from './jiraService';
-import { ensureTicketSignoffEvaluation, parseInputToNormalizedTx } from './rovoActions';
+import { MissingTicketTransaction, ensureTicketSignoffEvaluation, parseInputToNormalizedTx } from './rovoActions';
 import {
   getIssueSignoffState,
   getSafeServiceApiKey,
@@ -69,6 +71,7 @@ resolver.define('getIssueState', async ({ payload, context }) => {
   }
 
   const issueKey = assertValidIssueKey(extIssueKey);
+  await requireJiraPermissions(['BROWSE_PROJECTS'], issueKey);
   const policy = await getTreasuryPolicy();
 
   try {
@@ -81,7 +84,8 @@ resolver.define('getIssueState', async ({ payload, context }) => {
       auditIntegrity,
       currentAccountId: context.accountId,
     };
-  } catch {
+  } catch (err) {
+    if (!(err instanceof MissingTicketTransaction)) throw err;
     const emptyState = await getIssueSignoffState(issueKey);
     const auditIntegrity = verifyAuditTrailIntegrity(emptyState.approvals, undefined);
     return {
@@ -94,9 +98,21 @@ resolver.define('getIssueState', async ({ payload, context }) => {
   }
 });
 
+resolver.define('getPortalSummary', async ({ payload }) => {
+  const issueKey = assertValidIssueKey(String(payload?.issueKey ?? ''));
+  await requirePortalRequestAccess(issueKey);
+  const { state, analysis } = await ensureTicketSignoffEvaluation(issueKey);
+  const { policyName, requiredJiraApprovals } = await getTreasuryPolicy();
+  return {
+    issueKey, state: { analysis }, policy: { policyName, requiredJiraApprovals },
+    auditIntegrity: verifyAuditTrailIntegrity(state.approvals, analysis.hashes.safeTxHash),
+  };
+});
+
 resolver.define('analyzeAndAttachTransaction', async ({ payload, context }) => {
   const input = (payload ?? {}) as Record<string, unknown>;
   const issueKey = assertValidIssueKey(String(input.issueKey ?? ''));
+  await requireJiraPermissions(['BROWSE_PROJECTS', 'EDIT_ISSUES'], issueKey);
   const policy = await getTreasuryPolicy();
 
   const normalizedTx = await parseInputToNormalizedTx({
@@ -151,7 +167,9 @@ resolver.define('recordApprovalDecision', async ({ payload, context }) => {
   }
 
   const issueKey = assertValidIssueKey(String(p.issueKey ?? ''));
-  const decision = p.decision === 'REJECTED' ? 'REJECTED' : 'APPROVED';
+  await requireJiraPermissions(['BROWSE_PROJECTS', 'EDIT_ISSUES'], issueKey);
+  const decision = p.decision;
+  if (decision !== 'APPROVED' && decision !== 'REJECTED') throw new Error('Choose approve or reject.');
   const existingState = await getIssueSignoffState(issueKey);
 
   if (!existingState.analysis) {
@@ -168,10 +186,18 @@ resolver.define('recordApprovalDecision', async ({ payload, context }) => {
     );
   }
 
-  if (decision === 'APPROVED' && !p.hardwareWalletVerified) {
+  if (decision === 'APPROVED' && p.hardwareWalletVerified !== true) {
     throw new Error(
       'Approvers must explicitly confirm they compared the EIP-712 hash on their physical hardware wallet screen.',
     );
+  }
+
+  const policy = await getTreasuryPolicy();
+  const currentAnalysis = analyzeSafeTransaction(existingState.analysis.transaction, policy);
+  const audit = verifyAuditTrailIntegrity(existingState.approvals, activeHashes.safeTxHash);
+  if (!audit.chainIntact) throw new Error('The audit chain needs investigation before another decision.');
+  if (decision === 'APPROVED' && currentAnalysis.policyDecision === 'BLOCK') {
+    throw new Error('Policy blocks approval of this transaction. Record a rejection or attach a revised request.');
   }
 
   const displayName = await getJiraUserDisplayName(context.accountId);
@@ -197,10 +223,10 @@ resolver.define('recordApprovalDecision', async ({ payload, context }) => {
   const savedState = await saveIssueSignoffState({
     ...existingState,
     updatedBy: context.accountId,
+    analysis: currentAnalysis,
     approvals: nextApprovals,
   });
 
-  const policy = await getTreasuryPolicy();
   const auditIntegrity = verifyAuditTrailIntegrity(savedState.approvals, activeHashes.safeTxHash);
 
   return {
@@ -215,6 +241,7 @@ resolver.define('recordApprovalDecision', async ({ payload, context }) => {
 resolver.define('postReviewToJira', async ({ payload, context }) => {
   const p = (payload ?? {}) as { issueKey?: string };
   const issueKey = assertValidIssueKey(String(p.issueKey ?? ''));
+  await requireJiraPermissions(['BROWSE_PROJECTS', 'EDIT_ISSUES', 'ADD_COMMENTS'], issueKey);
   const { state, analysis } = await ensureTicketSignoffEvaluation(issueKey);
   const userName = await getJiraUserDisplayName(context.accountId);
 
@@ -233,6 +260,7 @@ resolver.define('postReviewToJira', async ({ payload, context }) => {
 });
 
 resolver.define('getPolicyConfig', async () => {
+  await requireJiraPermissions(['ADMINISTER']);
   const policy = await getTreasuryPolicy();
   const apiKey = await getSafeServiceApiKey();
   return {
@@ -242,6 +270,7 @@ resolver.define('getPolicyConfig', async () => {
 });
 
 resolver.define('savePolicyConfig', async ({ payload, context }) => {
+  await requireJiraPermissions(['ADMINISTER']);
   const p = (payload ?? {}) as {
     policy?: Partial<TreasuryPolicy>;
     safeServiceApiKey?: string;
@@ -262,6 +291,7 @@ resolver.define('savePolicyConfig', async ({ payload, context }) => {
 });
 
 resolver.define('resetPolicyDefaults', async ({ context }) => {
+  await requireJiraPermissions(['ADMINISTER']);
   const userName = await getJiraUserDisplayName(context.accountId);
   const policy = await resetTreasuryPolicy(userName);
   const hasSafeServiceApiKey = Boolean(await getSafeServiceApiKey());
