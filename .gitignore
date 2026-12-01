@@ -8,8 +8,7 @@ coverage/
 .forge/
 
 # Secrets & environment files (NEVER commit credentials)
-.env
-.env.*
+.env*
 .forge-env
 *.pem
 *.key

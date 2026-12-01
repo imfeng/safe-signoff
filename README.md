@@ -8,6 +8,10 @@
 
 ---
 
+## Demo and video
+
+[Video walkthrough script](VIDEO.md)
+
 ## Why Safe Sign-off Exists (Who & Why)
 
 Crypto foundations, fintechs, market makers, and Web3 enterprises rely on **Safe (formerly Gnosis Safe)** multisig wallets to custody corporate treasuries. Yet even a 3-of-5 or 4-of-6 multisig fails catastrophically if every signer trusts the same web front end when reviewing a transaction.
@@ -207,4 +211,4 @@ All unit tests in [`tests/`](./tests/) run **100% offline** without any external
 
 ## License
 
-MIT
+[MIT License](LICENSE) © 2026 Abner Huang.
