@@ -310,6 +310,12 @@ resolver.define('postAiCrossCheckReport', async ({ payload, context }) => {
   const { analysis, policy, state } = latest;
   const consensus = report.consensusFor(analysis.policyDecision);
   const audit = verifyAuditTrailIntegrity(state.approvals, analysis.hashes.safeTxHash);
+  const agreedVerdict = consensus.tone === 'agree' ? analysis.policyDecision : undefined;
+  const guidance = agreedVerdict === 'PASS'
+    ? 'PASS means it matches the treasury policy. A person decides.'
+    : agreedVerdict === 'BLOCK'
+      ? 'Stop and review the risks before signing. A person decides.'
+      : 'A person decides.';
   const paragraphs = [
     '3-AI audit report',
     aiTransactionSummary(analysis),
@@ -333,7 +339,7 @@ resolver.define('postAiCrossCheckReport', async ({ payload, context }) => {
     consensus.tone === 'agree'
       ? '3 of 3 AI reviewers agree with the policy check.'
       : 'Agreement requires three valid answers matching the policy verdict.',
-    'PASS means it matches the treasury policy. A person decides.',
+    guidance,
     `Human decision — ${aiApprovalStatus(audit.validCountForActiveHash, policy.requiredJiraApprovals, audit.rejectionsForActiveHash)}`,
     AI_LIMITS_TEXT,
   ];

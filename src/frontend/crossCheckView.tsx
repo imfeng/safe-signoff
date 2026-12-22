@@ -83,6 +83,14 @@ function answer({ configured, stale, running, cards, report, consensus }: CrossC
   return { title: count, detail: 'Review is incomplete.', color };
 }
 
+function guidance({ stale, running, report, consensus }: CrossCheckViewProps): string {
+  if (!stale && !running && consensus.tone === 'agree') {
+    if (report.policyVerdict === 'PASS') return 'PASS means it matches the policy. A person decides.';
+    if (report.policyVerdict === 'BLOCK') return 'Stop and review the risks before signing. A person decides.';
+  }
+  return 'A person decides.';
+}
+
 function Verdict({ card }: { card: Card }) {
   if (card.status === 'running') return (
     <Inline alignBlock="center" space="space.075"><Spinner size="small" /><Text>Checking…</Text></Inline>
@@ -166,7 +174,7 @@ export default function CrossCheckView(props: CrossCheckViewProps) {
           <Stack space="space.050">
             <Heading size="xlarge">{banner.title}</Heading>
             {banner.detail && <Text weight="medium">{banner.detail}</Text>}
-            <Text size="small">PASS means it matches the policy. A person decides.</Text>
+            <Text size="small">{guidance(props)}</Text>
           </Stack>
           <Button isDisabled={!hasReport} onClick={() => setView('report')}>View audit report</Button>
         </Inline>
