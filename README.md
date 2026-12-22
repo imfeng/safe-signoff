@@ -135,8 +135,10 @@ npm run lint:offline
 
 ## Judge Install & End-to-End Test Guide
 
+[Live demo and deployment status](STATUS.md)
+
 ### Option A: One-Click Install Link (Fastest for Judges)
-1. Open the Forge installation link provided on our Devpost submission page (generated via **Forge Developer Console -> Distribute -> Start sharing your app**).
+1. Open the Forge installation link provided with the submission. The app owner generates it from **Developer Console → Distribution → Distribution controls → Edit → Sharing** after a production deployment.
 2. Select a **Jira Cloud site with Jira Service Management and Rovo enabled** and click **Install**.
 
 ### Option B: Deploy & Install from Source
@@ -146,12 +148,13 @@ npm run lint:offline
    export FORGE_EMAIL="you@domain.com"
    export FORGE_API_TOKEN="your-atlassian-api-token"
    ```
-3. Register, lint, deploy, and install:
+3. To deploy your own copy, register it once in your Developer Space, which replaces the app ID in your local manifest. Then lint, deploy, and install with the project’s Forge CLI:
    ```bash
-   ./scripts/run-forge.sh register "Safe Sign-off"
-   ./scripts/run-forge.sh lint
-   ./scripts/run-forge.sh deploy -e production
-   ./scripts/run-forge.sh install -e production --product jira --site your-site.atlassian.net --non-interactive
+   export FORGE_DISABLE_ANALYTICS=1
+   npx forge register "Safe Sign-off"
+   npx forge lint
+   npx forge deploy -e production
+   npx forge install -e production --product Jira --site your-site.atlassian.net --non-interactive --confirm-scopes
    ```
 
 ### Seeding Realistic Demo Tickets (`npm run seed:demo`)
@@ -164,10 +167,14 @@ npm run seed:demo -- --dry-run
 # Live-seed tickets into your Jira / JSM project:
 ATLASSIAN_SITE_URL="https://your-site.atlassian.net" \
 JSM_PROJECT_KEY="TREAS" \
+JSM_SERVICE_DESK_ID="your-service-desk-id" \
+JSM_REQUEST_TYPE_ID="your-treasury-request-type-id" \
 FORGE_EMAIL="you@domain.com" \
 FORGE_API_TOKEN="your-atlassian-api-token" \
 npm run seed:demo
 ```
+
+Supply both JSM IDs to make the seed work items customer requests visible from the portal. Use a dedicated demo project and run the seeder once per fresh project. If a seed run is interrupted, check which work items were created before attempting recovery.
 
 Ticket decisions are saved in a versioned Forge custom entity. Each write checks the revision read by the reviewer. If another signer wins the write, the app rechecks the active transaction and chains the decision to the latest history. If the outcome is ambiguous, refresh the audit trail before retrying. Existing KVS tickets migrate on their first successful write. [Forge conditional transactions](https://developer.atlassian.com/platform/forge/storage-reference/entities-transactions/)
 

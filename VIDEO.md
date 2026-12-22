@@ -2,6 +2,11 @@
 
 Target length 3 minutes. Record the installed app in a demo project with JSM and Rovo. Use test proposals and accounts. The final edit needs a publicly visible YouTube link. [Codegeist submission rules](https://codegeist2026.devpost.com/rules)
 
+- [Treasury request form](https://one-atlas-k5l2o.atlassian.net/servicedesk/customer/portal/12/create/307)
+- [Clean seeded request in Jira](https://one-atlas-k5l2o.atlassian.net/browse/TREAS-1) · [Customer view](https://one-atlas-k5l2o.atlassian.net/servicedesk/customer/portal/12/TREAS-1)
+- [Blocked seeded request in Jira](https://one-atlas-k5l2o.atlassian.net/browse/TREAS-2) · [Customer view](https://one-atlas-k5l2o.atlassian.net/servicedesk/customer/portal/12/TREAS-2)
+- [Safe Sign-off policy settings](https://one-atlas-k5l2o.atlassian.net/jira/settings/apps/f03ca23f-64c1-47dd-9aaa-ee2b4b95238b/4a6f85b9-d476-41e8-9027-7bb00147c647)
+
 | Time | Record on screen | Voiceover |
 |---|---|---|
 | 0:00–0:20 | Open the treasury portal with the clean payroll preset selected. Zoom in on amount, recipient and verdict. | “Who signs a treasury payout? ENS working-group rules, for example, require three of four keyholders when a secretary serves. In our fictional payroll case, finance requests 85,000 USDC. Each reviewer needs to know exactly what they are being asked to sign.” |

@@ -13,7 +13,6 @@
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "noEmit": true,
     "types": ["node"]
   },
   "include": ["src/**/*", "tests/**/*", "scripts/**/*", "vitest.config.mts"]

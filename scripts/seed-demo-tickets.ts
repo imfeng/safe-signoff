@@ -10,6 +10,7 @@
  *    Set ATLASSIAN_SITE_URL (e.g. https://your-demo.atlassian.net),
  *    ATLASSIAN_EMAIL, ATLASSIAN_API_TOKEN (or FORGE_EMAIL / FORGE_API_TOKEN),
  *    and JSM_PROJECT_KEY (e.g. TREAS or ITSM), then run `npm run seed:demo`.
+ *    Set JSM_SERVICE_DESK_ID and JSM_REQUEST_TYPE_ID to create customer requests.
  */
 import { analyzeSafeTransaction, SAFE_TRANSACTION_PRESETS } from '../src/core';
 
@@ -20,8 +21,13 @@ async function main() {
   const apiToken = process.env.ATLASSIAN_API_TOKEN ?? process.env.FORGE_API_TOKEN ?? '';
   const projectKey = process.env.JSM_PROJECT_KEY ?? '';
   const issueTypeName = process.env.JSM_ISSUE_TYPE ?? 'Service Request';
+  const serviceDeskId = process.env.JSM_SERVICE_DESK_ID;
+  const requestTypeId = process.env.JSM_REQUEST_TYPE_ID;
 
   const isDryRun = dryRunFlag || !siteUrl || !email || !apiToken || !projectKey;
+  if (!isDryRun && Boolean(serviceDeskId) !== Boolean(requestTypeId)) {
+    throw new Error('Set both JSM_SERVICE_DESK_ID and JSM_REQUEST_TYPE_ID to seed customer requests.');
+  }
 
   if (isDryRun) {
     console.log('Running in OFFLINE DRY-RUN mode (pass ATLASSIAN_SITE_URL, FORGE_EMAIL, FORGE_API_TOKEN, JSM_PROJECT_KEY for live seeding).\n');
@@ -31,6 +37,18 @@ async function main() {
 
   const authHeader =
     !isDryRun ? `Basic ${Buffer.from(`${email}:${apiToken}`).toString('base64')}` : '';
+  const createCustomerRequest = Boolean(serviceDeskId && requestTypeId);
+  if (!isDryRun && serviceDeskId && requestTypeId) {
+    const deskRes = await fetch(`${siteUrl}/rest/servicedeskapi/servicedesk/${encodeURIComponent(serviceDeskId)}`, {
+      headers: { Authorization: authHeader, Accept: 'application/json' },
+      redirect: 'error',
+    });
+    if (!deskRes.ok) throw new Error(`Service desk lookup returned HTTP ${deskRes.status}.`);
+    const desk = (await deskRes.json()) as { projectKey?: string };
+    if (desk.projectKey !== projectKey) {
+      throw new Error(`Service desk ${serviceDeskId} does not belong to project ${projectKey}.`);
+    }
+  }
 
   for (const preset of SAFE_TRANSACTION_PRESETS) {
     const analysis = analyzeSafeTransaction(preset.input);
@@ -77,21 +95,26 @@ async function main() {
       continue;
     }
 
-    const createRes = await fetch(`${siteUrl}/rest/api/3/issue`, {
+    const issuePath = createCustomerRequest ? '/rest/servicedeskapi/request' : '/rest/api/3/issue';
+    const issueData = createCustomerRequest
+      ? { serviceDeskId, requestTypeId, requestFieldValues: { summary } }
+      : {
+          fields: {
+            project: { key: projectKey },
+            summary,
+            issuetype: { name: issueTypeName },
+            description: descriptionAdf,
+          },
+        };
+    const createRes = await fetch(`${siteUrl}${issuePath}`, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         Authorization: authHeader,
         Accept: 'application/json',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        fields: {
-          project: { key: projectKey },
-          summary,
-          issuetype: { name: issueTypeName },
-          description: descriptionAdf,
-        },
-      }),
+      body: JSON.stringify(issueData),
     });
 
     if (!createRes.ok) {
@@ -99,11 +122,29 @@ async function main() {
       throw new Error(`Failed creating ticket "${summary}" (HTTP ${createRes.status}): ${errBody}`);
     }
 
-    const created = (await createRes.json()) as { key: string };
+    const created = (await createRes.json()) as { key?: string; issueKey?: string };
+    const issueKey = created.issueKey ?? created.key;
+    if (!issueKey?.startsWith(`${projectKey}-`)) {
+      throw new Error(`Unexpected issue key ${issueKey ?? '(missing)'} after seeding project ${projectKey}.`);
+    }
 
-    // Attach structured entity property so both Customer Portal & Agent Panel immediately hydrate
-    await fetch(`${siteUrl}/rest/api/3/issue/${created.key}/properties/safe-signoff-seed`, {
+    if (createCustomerRequest) {
+      // A customer form can hide Description. Set it on the agent issue so the demo still loads its fixture.
+      const descriptionRes = await fetch(`${siteUrl}/rest/api/3/issue/${issueKey}`, {
+        method: 'PUT',
+        redirect: 'error',
+        headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields: { description: descriptionAdf } }),
+      });
+      if (!descriptionRes.ok) {
+        throw new Error(`${issueKey} was created, but saving its description returned HTTP ${descriptionRes.status}.`);
+      }
+    }
+
+    // Keep a structured copy of the fixture alongside the issue description.
+    const propertyRes = await fetch(`${siteUrl}/rest/api/3/issue/${issueKey}/properties/safe-signoff-seed`, {
       method: 'PUT',
+      redirect: 'error',
       headers: {
         Authorization: authHeader,
         Accept: 'application/json',
@@ -113,8 +154,11 @@ async function main() {
         'safe-signoff-payload': preset.input,
       }),
     });
+    if (!propertyRes.ok) {
+      throw new Error(`${issueKey} was created, but saving its seed property returned HTTP ${propertyRes.status}.`);
+    }
 
-    console.log(`Created ${created.key}: ${summary} -> Verdict ${analysis.policyDecision} (${analysis.hashes.safeTxHash})`);
+    console.log(`Created ${issueKey}: ${summary} -> Verdict ${analysis.policyDecision} (${analysis.hashes.safeTxHash})`);
   }
 }
 
