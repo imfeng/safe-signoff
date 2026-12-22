@@ -10,13 +10,19 @@ Three AIs check what you're really signing. You decide. In Jira, compare a routi
 
 **Three AIs check what you're really signing. You decide.**
 
+Would you approve a transfer of 0 tokens? It could hand over your company’s wallet. **Bybit lost about [$1.5 billion in 2025](https://www.ic3.gov/PSA/2025/PSA250226)** after a [disguised transaction proposal](https://safefoundation.org/blog/safe-ecosystem-foundation-statement). AI Web3 Safe Sign-off gives finance teams a clear check in Jira before anyone signs:
+
+- **See the real effect.** Finance reviewers read what the transaction would do, in plain words.
+- **Get three more opinions.** DeepSeek, Claude and GPT each review it. The checklist flags any answer that disagrees with your policy.
+- **Show who approved what.** Every decision is tied to one exact transaction and kept in an audit trail.
+
 ### Inspiration
 
-Would you sign a transfer of zero? In our example, that signature could give someone else control of a shared crypto wallet. We built Safe Sign-off so finance reviewers can see what the wallet would do before anyone signs.
+Shared wallets need several people to sign, yet every signer can be shown the same misleading screen. We wanted reviewers to see what the wallet would really do.
 
 Three attacks involving shared wallets caused **about $1.8 billion in reported losses**.
 
-- Bybit lost about [$1.5 billion in 2025](https://www.ic3.gov/PSA/2025/PSA250226). The Safe team described a [disguised transaction proposal](https://safefoundation.org/blog/safe-ecosystem-foundation-statement).
+- Bybit lost about $1.5 billion in 2025, as described above.
 - WazirX lost [nearly $235 million in 2024](https://www.halborn.com/blog/post/explained-the-wazirx-hack-july-2024). WazirX reported a mismatch between the screen and the transaction.
 - The October 2024 attack on Radiant Capital cost [an estimated $53 million](https://www.halborn.com/blog/post/explained-the-radiant-capital-hack-october-2024). Signers saw different instructions from those sent to their devices.
 
@@ -150,11 +156,3 @@ Forge let us share the same checks across Jira, the portal and Rovo. We used con
 ## Which AI tools have you leveraged
 
 Claude Code coordinated the work, made the gallery images, recorded the live demo and handled submission steps. OpenAI Codex helped write and review the code and copy, deployed the app, seeded demo data and edited the video. Cursor assisted with development. Grok Bot filled in the Devpost form. We used ElevenLabs text-to-speech for narration.
-
-## Installation link
-
-{{INSTALL_LINK}}
-
-## Video demo link
-
-{{YOUTUBE_LINK}}

@@ -1,6 +1,6 @@
 # AI Web3 Safe Sign-off
 
-Three AIs check what you're really signing. You decide. In Jira, compare a routine payroll payment with a transfer of zero that could give someone else control of a shared wallet.
+**Three AIs check what you're really signing. You decide.** Would you approve a transfer of 0 tokens? It could hand over your company’s wallet. **Bybit lost about [$1.5 billion in 2025](https://www.ic3.gov/PSA/2025/PSA250226)** after a [disguised transaction proposal](https://safefoundation.org/blog/safe-ecosystem-foundation-statement). AI Web3 Safe Sign-off gives finance teams a clear check in Jira before anyone signs: the transaction’s real effect in plain words, three more opinions from DeepSeek, Claude and GPT, and an audit trail that ties every decision to one exact transaction.
 
  Built for **Codegeist 2026**:
 - **Grand Prize Category:** Apps for Specialized Industries (*Finance, Institutional Custody & Digital Asset Treasury Operations*)
