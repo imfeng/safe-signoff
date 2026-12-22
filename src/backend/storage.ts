@@ -116,3 +116,47 @@ export async function updateIssueSignoffState(
   }
   throw new Error('Concurrent ticket updates. Refresh the checklist and inspect the audit trail before retrying.');
 }
+
+const DAILY_REVIEW_LIMIT_PER_MODEL = 30;
+const REVIEW_RESERVATION_MS = 35_000;
+
+interface ReviewQuotaRecord {
+  revision: number;
+  commitId: string;
+  state: Record<string, number>;
+}
+
+// KVS isolates this namespace per installation. The existing entity supports an
+// atomic conditional update without an additional storage or permission declaration.
+export async function reserveAiReview(modelKey: string, cacheKey: string): Promise<
+  'reserved' | 'rate_limited' | 'unavailable'
+> {
+  const now = Date.now();
+  const day = new Date(now).toISOString().slice(0, 10);
+  const key = `ai-review-quota:${day}:${modelKey}`;
+  const entity = kvs.entity<ReviewQuotaRecord>(TICKET_ENTITY);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const current = await entity.get(key);
+    if ((current?.state[cacheKey] ?? 0) > now) return 'unavailable';
+    const revision = current?.revision ?? 0;
+    if (revision >= DAILY_REVIEW_LIMIT_PER_MODEL) return 'rate_limited';
+    const next = {
+      revision: revision + 1,
+      commitId: randomUUID(),
+      state: { ...current?.state, [cacheKey]: now + REVIEW_RESERVATION_MS },
+    };
+    const expected = current ? FilterConditions.equalTo(revision) : FilterConditions.notExists();
+    try {
+      await kvs.transact().set(key, next, {
+        entityName: TICKET_ENTITY,
+        conditions: new Filter<ReviewQuotaRecord>().and('revision', expected),
+      }, { ttl: { value: 2, unit: 'DAYS' } }).execute();
+      return 'reserved';
+    } catch (error) {
+      const observed = await entity.get(key);
+      if (observed?.commitId === next.commitId) return 'reserved';
+      if (!observed || observed.revision === revision) throw error;
+    }
+  }
+  return 'unavailable';
+}

@@ -294,9 +294,19 @@ export async function postStructuredReviewComment(
   approvals: AuditApprovalRecord[],
   reviewerName = 'Safe Sign-off Reviewer',
 ): Promise<{ commentId?: string }> {
-  const validKey = assertValidIssueKey(issueKey);
-  const adfBody = buildReviewCommentAdf(analysis, approvals, reviewerName);
+  return postReviewComment(issueKey, buildReviewCommentAdf(analysis, approvals, reviewerName));
+}
 
+export async function postPlainTextReviewComment(issueKey: string, paragraphs: string[]) {
+  return postReviewComment(issueKey, {
+    version: 1,
+    type: 'doc',
+    content: paragraphs.map((text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })),
+  });
+}
+
+async function postReviewComment(issueKey: string, adfBody: object): Promise<{ commentId?: string }> {
+  const validKey = assertValidIssueKey(issueKey);
   const response = await api.asApp().requestJira(route`/rest/api/3/issue/${validKey}/comment`, {
     method: 'POST',
     headers: {

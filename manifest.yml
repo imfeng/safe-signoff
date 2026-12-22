@@ -5,7 +5,7 @@ modules:
       resolver:
         function: main-resolver
       render: native
-      title: Safe Sign-off Checklist
+      title: AI Web3 Safe Sign-off Checklist
       icon: resource:app-icons;safe-signoff.svg
 
   jiraServiceManagement:portalRequestCreatePropertyPanel:
@@ -22,7 +22,7 @@ modules:
       resolver:
         function: main-resolver
       render: native
-      title: Safe Multisig Verification & Sign-off
+      title: AI Web3 Safe Sign-off
       unlicensedAccess:
         - customer
         - unlicensed
@@ -43,7 +43,7 @@ modules:
       resolver:
         function: main-resolver
       render: native
-      title: Safe Sign-off Treasury Policy
+      title: AI Web3 Safe Sign-off Treasury Policy
 
   rovo:agent:
     - key: safe-signoff-reviewer
@@ -214,10 +214,15 @@ permissions:
     fetch:
       backend:
         - remote: safe-tx-service
+        - remote: openrouter
 
 remotes:
   - key: safe-tx-service
     baseUrl: "https://api.safe.global"
+    operations:
+      - fetch
+  - key: openrouter
+    baseUrl: "https://openrouter.ai"
     operations:
       - fetch
 

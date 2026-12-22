@@ -1,4 +1,10 @@
 import Resolver from '@forge/resolver';
+import {
+  AI_LIMITS_TEXT, AI_REVIEWERS, aiApprovalStatus, aiTransactionSummary, sameReviewBinding,
+  type AiReviewBinding, type AiReviewResponse,
+} from '../core/aiCrossCheck';
+import { aiReviewBinding } from './aiReviewEvidence';
+import { aiReviewConfigured, loadAiReviewContext, readAiReportReviews, runIssueAiReview } from './aiCrossCheckService';
 import { SAFE_TRANSACTION_PRESETS } from '../core/presets';
 import {
   analyzeSafeTransaction,
@@ -12,6 +18,7 @@ import {
   requirePortalRequestAccess,
   getJiraUserDisplayName,
   postStructuredReviewComment,
+  postPlainTextReviewComment,
   setTicketRiskAssessment,
 } from './jiraService';
 import { MissingTicketTransaction, ensureTicketSignoffEvaluation, parseInputToNormalizedTx } from './rovoActions';
@@ -26,6 +33,21 @@ import {
 } from './storage';
 
 const resolver = new Resolver();
+
+function issuePanelIssueKey(context: unknown): string {
+  const extension = (context as { extension?: { issue?: { key?: string } } })?.extension;
+  return assertValidIssueKey(extension?.issue?.key ?? '');
+}
+
+function readReviewBinding(payload: unknown): AiReviewBinding {
+  const binding = (payload as { binding?: Partial<AiReviewBinding> } | null)?.binding;
+  if (typeof binding?.safeTxHash !== 'string' || !/^0x[0-9a-f]{64}$/i.test(binding.safeTxHash) ||
+      typeof binding.policyVersion !== 'string' || !/^[0-9a-f]{64}$/.test(binding.policyVersion) ||
+      typeof binding.evidenceVersion !== 'string' || !/^[0-9a-f]{64}$/.test(binding.evidenceVersion)) {
+    throw new Error('Refresh the issue before running this cross-check.');
+  }
+  return { safeTxHash: binding.safeTxHash, policyVersion: binding.policyVersion, evidenceVersion: binding.evidenceVersion };
+}
 
 resolver.define('getPresets', async () => {
   return SAFE_TRANSACTION_PRESETS;
@@ -75,7 +97,7 @@ resolver.define('getIssueState', async ({ payload, context }) => {
   const policy = await getTreasuryPolicy();
 
   try {
-    const { state, analysis } = await ensureTicketSignoffEvaluation(issueKey);
+    const { state, analysis } = await ensureTicketSignoffEvaluation(issueKey, policy);
     const auditIntegrity = verifyAuditTrailIntegrity(state.approvals, analysis.hashes.safeTxHash);
     return {
       issueKey,
@@ -83,6 +105,8 @@ resolver.define('getIssueState', async ({ payload, context }) => {
       policy,
       auditIntegrity,
       currentAccountId: context.accountId,
+      aiConfigured: aiReviewConfigured(),
+      aiBinding: aiReviewBinding(analysis, policy),
     };
   } catch (err) {
     if (!(err instanceof MissingTicketTransaction)) throw err;
@@ -148,6 +172,8 @@ resolver.define('analyzeAndAttachTransaction', async ({ payload, context }) => {
     policy,
     auditIntegrity,
     currentAccountId: context.accountId,
+    aiConfigured: aiReviewConfigured(),
+    aiBinding: savedState.analysis ? aiReviewBinding(savedState.analysis, policy) : undefined,
   };
 });
 
@@ -234,7 +260,84 @@ resolver.define('recordApprovalDecision', async ({ payload, context }) => {
     policy,
     auditIntegrity,
     currentAccountId: context.accountId,
+    aiConfigured: aiReviewConfigured(),
+    aiBinding: savedState.analysis ? aiReviewBinding(savedState.analysis, policy) : undefined,
   };
+});
+
+resolver.define('runAiCrossCheck', async ({ payload, context }) => {
+  if (!context.accountId) throw new Error('Authenticated Jira user context is required.');
+  const issueKey = issuePanelIssueKey(context);
+  const reviewer = AI_REVIEWERS.find(({ key }) => key === payload?.model);
+  if (!reviewer) throw new Error('Choose an available AI reviewer.');
+  const expected = readReviewBinding(payload);
+  const timeoutMs = 22_000;
+  const deadline = performance.now() + timeoutMs;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<AiReviewResponse>((resolve) => {
+    timer = setTimeout(() => resolve({ status: 'timeout' }), timeoutMs);
+  });
+  try {
+    const review = async () => {
+      await requireJiraPermissions(['BROWSE_PROJECTS'], issueKey);
+      return runIssueAiReview(issueKey, reviewer, expected, deadline);
+    };
+    return await Promise.race([review(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
+resolver.define('postAiCrossCheckReport', async ({ payload, context }) => {
+  if (!context.accountId) throw new Error('Authenticated Jira user context is required.');
+  const issueKey = issuePanelIssueKey(context);
+  await requireJiraPermissions(['BROWSE_PROJECTS', 'EDIT_ISSUES', 'ADD_COMMENTS'], issueKey);
+  const expected = readReviewBinding(payload);
+  const current = await loadAiReviewContext(issueKey);
+  if (!sameReviewBinding(current.binding, expected)) {
+    throw new Error('This cross-check is out of date. Refresh the issue and run it again.');
+  }
+  const completed = Array.isArray(payload?.completed)
+    ? AI_REVIEWERS.filter(({ key }) => payload.completed.includes(key)).map(({ key }) => key)
+    : [];
+  if (completed.length === 0) throw new Error('At least one AI reviewer must answer before posting a report.');
+
+  const report = await readAiReportReviews(expected, completed);
+  const latest = await loadAiReviewContext(issueKey);
+  if (!sameReviewBinding(latest.binding, expected)) {
+    throw new Error('This cross-check is out of date. Refresh the issue and run it again.');
+  }
+  const { analysis, policy, state } = latest;
+  const consensus = report.consensusFor(analysis.policyDecision);
+  const audit = verifyAuditTrailIntegrity(state.approvals, analysis.hashes.safeTxHash);
+  const paragraphs = [
+    '3-AI audit report',
+    aiTransactionSummary(analysis),
+    `safeTxHash ${analysis.hashes.safeTxHash}`,
+    `Policy version ${expected.policyVersion}`,
+    `Treasury policy verdict ${analysis.policyDecision}`,
+    ...AI_REVIEWERS.flatMap(({ key, name, modelId }) => {
+      const answer = report.answers.find((entry) => entry.key === key);
+      if (!answer) return [`${name} (${modelId}) — No answer`];
+      const { review, answeredAt } = answer;
+      return [
+        `${name} (${modelId}) — ${review.verdict} · ${answeredAt}`,
+        review.sentence,
+        `Key risk — ${review.risk}`,
+        ...review.checks.map(({ label, result, note }) => `${label} — ${result} · ${note}`),
+      ];
+    }),
+    consensus.text,
+    ...(consensus.dissent ? [`Reviewers who differed — ${consensus.dissent}`] : []),
+    ...(consensus.participation && consensus.dissent ? [consensus.participation] : []),
+    consensus.tone === 'agree'
+      ? '3 of 3 AI reviewers agree with the policy check.'
+      : 'Agreement requires three valid answers matching the policy verdict.',
+    'PASS means it matches the treasury policy. A person decides.',
+    `Human decision — ${aiApprovalStatus(audit.validCountForActiveHash, policy.requiredJiraApprovals, audit.rejectionsForActiveHash)}`,
+    AI_LIMITS_TEXT,
+  ];
+  return postPlainTextReviewComment(issueKey, paragraphs);
 });
 
 resolver.define('postReviewToJira', async ({ payload, context }) => {

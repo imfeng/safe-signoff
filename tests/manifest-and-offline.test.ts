@@ -2,7 +2,7 @@ import { type ManifestSchema, validate } from '@forge/manifest';
 import { describe, expect, it } from 'vitest';
 
 describe('Forge Manifest Schema, Modules, and Allowlisted Egress', () => {
-  it('validates manifest.yml cleanly with official @forge/manifest and enforces single allowlisted egress', async () => {
+  it('validates manifest.yml cleanly with official @forge/manifest and enforces exact backend egress and scopes', async () => {
     const result = await validate(false, 'manifest.yml');
     expect(result.errors).toEqual([]);
     expect(result.success).toBe(true);
@@ -28,14 +28,25 @@ describe('Forge Manifest Schema, Modules, and Allowlisted Egress', () => {
     expect(modules?.['jira:customField']).toHaveLength(1);
     expect(modules?.['jira:adminPage']).toHaveLength(1);
 
-    // Verify external fetch egress is strictly pinned to https://api.safe.global
+    // Verify that the only added permission is backend fetch to the OpenRouter remote.
     expect(manifest?.remotes).toEqual([
       {
         key: 'safe-tx-service',
         baseUrl: 'https://api.safe.global',
         operations: ['fetch'],
       },
+      {
+        key: 'openrouter',
+        baseUrl: 'https://openrouter.ai',
+        operations: ['fetch'],
+      },
     ]);
-    expect(manifest?.permissions?.external?.fetch?.backend).toEqual([{ remote: 'safe-tx-service' }]);
+    expect(manifest?.permissions?.external?.fetch?.backend).toEqual([
+      { remote: 'safe-tx-service' }, { remote: 'openrouter' },
+    ]);
+    expect(manifest?.permissions?.scopes).toEqual([
+      'storage:app', 'read:jira-work', 'write:jira-work', 'read:jira-user', 'read:servicedesk-request',
+    ]);
+    expect(manifest?.permissions?.external?.fetch?.client).toBeUndefined();
   });
 });

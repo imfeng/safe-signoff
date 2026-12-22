@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
@@ -24,9 +24,14 @@ import ForgeReconciler, {
   Textfield,
   useProductContext,
 } from '@forge/react';
-import { rovo, showFlag } from '@forge/bridge';
+import { events, rovo, showFlag } from '@forge/bridge';
 import type { SafeTransactionPreset } from '../core/presets';
-import type { IssueSignoffState, TreasuryPolicy } from '../core/types';
+import type { IssueSignoffState, PolicyDecision, TreasuryPolicy } from '../core/types';
+import {
+  AI_REVIEWERS, aiApprovalStatus, aiTransactionSummary, reviewConsensus, reviewerVerdict, sameReviewBinding,
+  type AiReviewBinding, type AiReviewerKey, type AiReviewResponse,
+} from '../core/aiCrossCheck';
+import CrossCheckView, { type Card } from './crossCheckView';
 import { callResolver, DecodedCallsTable, HardwareHashCard, RiskFlagsList, VerdictBanner } from './shared';
 
 interface IssuePanelResponse {
@@ -40,6 +45,15 @@ interface IssuePanelResponse {
     rejectionsForActiveHash: number;
   };
   currentAccountId?: string;
+  aiConfigured?: boolean;
+  aiBinding?: AiReviewBinding;
+}
+
+interface CrossCheckRun {
+  id: number;
+  issueKey: string;
+  binding: AiReviewBinding;
+  responses: Partial<Record<AiReviewerKey, AiReviewResponse>>;
 }
 
 const CHAIN_OPTIONS = [
@@ -64,7 +78,7 @@ const VERSION_OPTIONS = [
 
 const PROPOSAL_ATTACHED_FLAG = {
   title: 'Proposal attached',
-  description: 'Open 1. Sign-off Checklist to review it. Check 2. Audit Trail for earlier decisions.',
+  description: 'Open 1. Sign-off Checklist and select Review request to see the proposal and earlier decisions.',
 };
 
 function showSaveFlag(message: { title: string; description: string }) {
@@ -90,6 +104,12 @@ const IssuePanelApp: React.FC = () => {
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [bundle, setBundle] = useState<IssuePanelResponse | null>(null);
   const [presets, setPresets] = useState<SafeTransactionPreset[]>([]);
+
+  const runId = useRef(0);
+  const startingCrossCheck = useRef(false);
+  const [crossCheck, setCrossCheck] = useState<CrossCheckRun | null>(null);
+  const [postingAiReport, setPostingAiReport] = useState(false);
+  const [showRequestReview, setShowRequestReview] = useState(false);
 
   // Signer attestation state
   const [hwVerified, setHwVerified] = useState(false);
@@ -133,6 +153,7 @@ const IssuePanelApp: React.FC = () => {
           setExpectedNonce(String(tx.expectedCurrentNonce));
         }
       }
+      return stateRes;
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
@@ -240,8 +261,8 @@ const IssuePanelApp: React.FC = () => {
       );
       showSaveFlag(
         decision === 'APPROVED'
-          ? { title: 'Approval recorded', description: 'Open 2. Audit Trail to see which proposal you approved.' }
-          : { title: 'Rejection recorded', description: 'Open 2. Audit Trail to see which proposal you rejected.' },
+          ? { title: 'Approval recorded', description: 'Select Review request, then open 2. Audit Trail to see which proposal you approved.' }
+          : { title: 'Rejection recorded', description: 'Select Review request, then open 2. Audit Trail to see which proposal you rejected.' },
       );
     } catch (err) {
       setErrorMsg((err as Error).message);
@@ -285,19 +306,116 @@ const IssuePanelApp: React.FC = () => {
     }
   };
 
+  const analysis = bundle?.state.analysis ?? null;
+  const policy = bundle?.policy;
+  const auditIntegrity = bundle?.auditIntegrity;
+  const aiBinding = bundle?.aiBinding;
+  const serverSaysOutdated = Object.values(crossCheck?.responses ?? {}).some(({ status }) => status === 'outdated');
+  const crossCheckStale = Boolean(crossCheck && (
+    crossCheck.issueKey !== issueKey || !aiBinding || !sameReviewBinding(crossCheck.binding, aiBinding) || serverSaysOutdated
+  ));
+  const crossCheckRunning = Boolean(crossCheck && !crossCheckStale &&
+    Object.keys(crossCheck.responses).length < AI_REVIEWERS.length);
+  const reviewedBinding = crossCheck?.binding;
+  useEffect(() => {
+    if (!issueKey || !reviewedBinding) return;
+    let active = true;
+    const subscription = events.on('JIRA_ISSUE_CHANGED', async (event?: { changes?: { changeType: string }[] }) => {
+      if (!active || !event?.changes?.some(({ changeType }) => changeType === 'updated')) return;
+      try {
+        const latest = await callResolver<IssuePanelResponse>('getIssueState', { issueKey });
+        if (!active) return;
+        if (!latest.aiBinding || !sameReviewBinding(latest.aiBinding, reviewedBinding)) {
+          setHwVerified(false);
+          setBundle((current) => current?.issueKey === issueKey ? latest : current);
+        }
+      } catch {
+        // The explicit refresh control remains available.
+      }
+    });
+    return () => {
+      active = false;
+      void subscription.then((listener) => listener.unsubscribe()).catch(() => {});
+    };
+  }, [issueKey, reviewedBinding]);
+  const answers: Partial<Record<AiReviewerKey, PolicyDecision>> = {};
+  const cards: Card[] = AI_REVIEWERS.map((reviewer) => {
+    const result = crossCheckStale ? undefined : crossCheck?.responses[reviewer.key];
+    if (!result) return { ...reviewer, status: crossCheckRunning ? 'running' : 'idle' };
+    if (result.status !== 'done' || !aiBinding || !sameReviewBinding(result.binding, aiBinding) || !analysis) {
+      return { ...reviewer, status: 'error' };
+    }
+    const { review, answeredAt } = result;
+    answers[reviewer.key] = review.verdict;
+    return {
+      ...reviewer,
+      ...review,
+      answeredAt,
+      status: 'done',
+      agrees: reviewerVerdict(review.verdict, analysis.policyDecision) === 'AGREE',
+    };
+  });
+  const consensus = crossCheck && !crossCheckStale && analysis
+    ? reviewConsensus(analysis.policyDecision, answers)
+    : { tone: 'none' as const, text: '', dissent: undefined, participation: undefined };
+  const aiConfigured = Boolean(bundle?.aiConfigured);
+
+  const runCrossCheck = async () => {
+    if (!issueKey || !aiBinding || !aiConfigured || crossCheckRunning || startingCrossCheck.current) return;
+    startingCrossCheck.current = true;
+    const id = ++runId.current;
+    try {
+      const binding = serverSaysOutdated ? (await loadPanelData())?.aiBinding : aiBinding;
+      if (!binding) return;
+      setCrossCheck({ id, issueKey, binding, responses: {} });
+      await Promise.all(AI_REVIEWERS.map(async ({ key }) => {
+        let result: AiReviewResponse;
+        try {
+          result = await callResolver<AiReviewResponse>('runAiCrossCheck', { model: key, binding });
+        } catch {
+          result = { status: 'unavailable' };
+        }
+        if (result.status === 'not_configured') {
+          setBundle((current) => current?.issueKey === issueKey ? { ...current, aiConfigured: false } : current);
+        }
+        setCrossCheck((current) => current?.id === id
+          ? { ...current, responses: { ...current.responses, [key]: result } }
+          : current);
+      }));
+    } finally {
+      startingCrossCheck.current = false;
+    }
+  };
+
+  const postCrossCheckReport = async () => {
+    const completed = AI_REVIEWERS.filter(({ key }) => answers[key]).map(({ key }) => key);
+    if (!aiBinding || crossCheckStale || crossCheckRunning || completed.length === 0 || postingAiReport) {
+      throw new Error('Run the cross-check for the current proposal before posting.');
+    }
+    setPostingAiReport(true);
+    try {
+      await callResolver('postAiCrossCheckReport', { binding: aiBinding, completed });
+      showSaveFlag({ title: 'AI audit report added', description: 'Open the issue’s comments to read the report.' });
+    } finally {
+      setPostingAiReport(false);
+    }
+  };
+
   if (loading) {
     return (
       <Inline space="space.150" alignBlock="center">
         <Spinner size="medium" />
-        <Text>Loading deterministic Safe Sign-off decoder and policy state...</Text>
+        <Text>Loading AI Web3 Safe Sign-off decoder and policy state...</Text>
       </Inline>
     );
   }
 
-  const analysis = bundle?.state.analysis ?? null;
   const approvals = bundle?.state.approvals ?? [];
-  const policy = bundle?.policy;
-  const auditIntegrity = bundle?.auditIntegrity;
+  const approvalCountLabel = `${auditIntegrity?.validCountForActiveHash ?? 0} / ${policy?.requiredJiraApprovals ?? 2} approvals recorded`;
+  const hasUntrustedDelegateCall = analysis?.riskFlags.some(({ code }) => code === 'UNTRUSTED_DELEGATECALL');
+  const hasZeroTransfer = analysis?.flattenedCalls.some(({ operation, tokenDetail }) => operation === 0 &&
+    tokenDetail?.isKnownToken && tokenDetail.rawAmount === '0' &&
+    (tokenDetail.action === 'transfer' || tokenDetail.action === 'transferFrom'));
 
   const auditHead = {
     cells: [
@@ -381,7 +499,6 @@ const IssuePanelApp: React.FC = () => {
       <Tabs id="safe-signoff-tabs">
         <TabList>
           <Tab>1. Sign-off Checklist</Tab>
-          <Tab>{`2. Audit Trail (${approvals.length})`}</Tab>
           <Tab>3. Attach / Load Transaction</Tab>
         </TabList>
 
@@ -394,95 +511,150 @@ const IssuePanelApp: React.FC = () => {
               />
             ) : (
               <Stack space="space.200">
-                <VerdictBanner
-                  analysis={analysis}
-                  policyName={policy?.policyName ?? 'Treasury Policy'}
-                  validApprovals={auditIntegrity?.validCountForActiveHash ?? 0}
-                  requiredApprovals={policy?.requiredJiraApprovals ?? 2}
-                />
-
-                <Inline space="space.100">
-                  <Button appearance="primary" onClick={handleOpenRovoAgent} isDisabled={submitting}>
-                    Ask Safe Sign-off Reviewer (Rovo AI)
-                  </Button>
-                  <Button appearance="default" onClick={handlePostStructuredComment} isDisabled={submitting}>
-                    Post Structured Review Comment
-                  </Button>
-                  <Button appearance="subtle" onClick={loadPanelData} isDisabled={submitting}>
-                    Refresh Policy & State
+                <SectionMessage
+                  appearance={analysis.policyDecision === 'BLOCK' ? 'error' : analysis.policyDecision === 'PASS' ? 'success' : 'warning'}
+                  title={analysis.policyDecision === 'BLOCK'
+                    ? 'Approval blocked'
+                    : analysis.policyDecision === 'PASS' ? 'Policy check passed' : 'Approval needs a closer look'}
+                >
+                  <Stack space="space.050">
+                    {analysis.policyDecision === 'BLOCK' && hasZeroTransfer && <Text>Zero units</Text>}
+                    {analysis.policyDecision === 'BLOCK' && hasUntrustedDelegateCall && <Text>Untrusted delegate call</Text>}
+                    <Text>{approvalCountLabel}</Text>
+                  </Stack>
+                </SectionMessage>
+                <Inline>
+                  <Button appearance={showRequestReview ? 'subtle' : 'primary'} onClick={() => setShowRequestReview((open) => !open)}>
+                    {showRequestReview ? 'Hide request review' : 'Review request'}
                   </Button>
                 </Inline>
 
-                <HardwareHashCard analysis={analysis} />
+                <CrossCheckView
+                  configured={aiConfigured}
+                  stale={crossCheckStale}
+                  running={crossCheckRunning}
+                  onRun={runCrossCheck}
+                  cards={cards}
+                  consensus={consensus}
+                  report={{
+                    summary: aiTransactionSummary(analysis),
+                    safeTxHash: analysis.hashes.safeTxHash,
+                    policyVerdict: analysis.policyDecision,
+                    approvals: aiApprovalStatus(auditIntegrity?.validCountForActiveHash ?? 0,
+                      policy?.requiredJiraApprovals ?? 2, auditIntegrity?.rejectionsForActiveHash ?? 0),
+                  }}
+                  onPostReport={postCrossCheckReport}
+                  posting={postingAiReport}
+                />
 
-                <DecodedCallsTable calls={analysis.flattenedCalls} />
+                {showRequestReview && (
+                  <Tabs id="safe-signoff-request-review">
+                    <TabList>
+                      <Tab>Proposal & decision</Tab>
+                      <Tab>{`2. Audit Trail (${approvals.length})`}</Tab>
+                    </TabList>
+                    <TabPanel>
+                      <Box paddingBlockStart="space.150">
+                        <Stack space="space.200">
+                          <VerdictBanner
+                            analysis={analysis}
+                            policyName={policy?.policyName ?? 'Treasury Policy'}
+                            validApprovals={auditIntegrity?.validCountForActiveHash ?? 0}
+                            requiredApprovals={policy?.requiredJiraApprovals ?? 2}
+                          />
 
-                <RiskFlagsList flags={analysis.riskFlags} />
+                          <Inline space="space.100">
+                            <Button appearance="primary" onClick={handleOpenRovoAgent} isDisabled={submitting}>
+                              Ask Safe Sign-off Reviewer (Rovo AI)
+                            </Button>
+                            <Button appearance="default" onClick={handlePostStructuredComment} isDisabled={submitting}>
+                              Post Structured Review Comment
+                            </Button>
+                            <Button appearance="subtle" onClick={loadPanelData} isDisabled={submitting}>
+                              Refresh Policy & State
+                            </Button>
+                          </Inline>
 
-                <Box>
-                  <Stack space="space.150">
-                    <Heading size="small">Approver Hardware-Wallet Sign-off Attestation</Heading>
-                    <Checkbox
-                      name="hw-verified-checkbox"
-                      isChecked={hwVerified}
-                      onChange={(e) => setHwVerified(Boolean(e.target.checked))}
-                      label={`I physically compared safeTxHash (${analysis.hashes.safeTxHash.slice(0, 12)}...${analysis.hashes.safeTxHash.slice(-8)}) and Domain/Message hashes on my hardware wallet screen.`}
-                    />
-                    <Box>
-                      <Label labelFor="signoff-note-input">Optional Signer Verification Note</Label>
-                      <Textfield
-                        id="signoff-note-input"
-                        placeholder="e.g., Verified on Ledger Flex — matches invoice #INV-2026-884"
-                        value={approvalNote}
-                        onChange={(e) => setApprovalNote(e.target.value)}
-                      />
-                    </Box>
-                    <ButtonGroup>
-                      <Button
-                        appearance="primary"
-                        isDisabled={submitting || !hwVerified || analysis.policyDecision === 'BLOCK' || !auditIntegrity?.chainIntact}
-                        onClick={() => handleSignoffDecision('APPROVED')}
-                      >
-                        Approve & Bind to Hash
-                      </Button>
-                      <Button
-                        appearance="danger"
-                        isDisabled={submitting}
-                        onClick={() => handleSignoffDecision('REJECTED')}
-                      >
-                        Reject Transaction
-                      </Button>
-                    </ButtonGroup>
-                  </Stack>
-                </Box>
+                          <HardwareHashCard analysis={analysis} />
+
+                          <DecodedCallsTable calls={analysis.flattenedCalls} />
+
+                          <RiskFlagsList flags={analysis.riskFlags} />
+
+                          <Box>
+                            <Stack space="space.150">
+                              <Heading size="small">Approver Hardware-Wallet Sign-off Attestation</Heading>
+                              <Checkbox
+                                name="hw-verified-checkbox"
+                                isChecked={hwVerified}
+                                onChange={(e) => setHwVerified(Boolean(e.target.checked))}
+                                label={`I physically compared safeTxHash (${analysis.hashes.safeTxHash.slice(0, 12)}...${analysis.hashes.safeTxHash.slice(-8)}) and Domain/Message hashes on my hardware wallet screen.`}
+                              />
+                              <Box>
+                                <Label labelFor="signoff-note-input">Optional Signer Verification Note</Label>
+                                <Textfield
+                                  id="signoff-note-input"
+                                  placeholder="e.g., Verified on Ledger Flex — matches invoice #INV-2026-884"
+                                  value={approvalNote}
+                                  onChange={(e) => setApprovalNote(e.target.value)}
+                                />
+                              </Box>
+                              {consensus.dissent && (
+                                <SectionMessage appearance="warning" title="AI reviewers disagree. A person must look closer.">
+                                  <Text>{consensus.dissent} differed from the policy check.</Text>
+                                  {consensus.participation && <Text>{consensus.participation}</Text>}
+                                </SectionMessage>
+                              )}
+                              <ButtonGroup>
+                                <Button
+                                  appearance="primary"
+                                  isDisabled={submitting || !hwVerified || analysis.policyDecision === 'BLOCK' || !auditIntegrity?.chainIntact}
+                                  onClick={() => handleSignoffDecision('APPROVED')}
+                                >
+                                  Approve & Bind to Hash
+                                </Button>
+                                <Button
+                                  appearance="danger"
+                                  isDisabled={submitting}
+                                  onClick={() => handleSignoffDecision('REJECTED')}
+                                >
+                                  Reject Transaction
+                                </Button>
+                              </ButtonGroup>
+                            </Stack>
+                          </Box>
+                        </Stack>
+                      </Box>
+                    </TabPanel>
+                    <TabPanel>
+                      <Box paddingBlockStart="space.150">
+                        <Stack space="space.150">
+                          <SectionMessage
+                            appearance={auditIntegrity?.chainIntact !== false ? 'success' : 'error'}
+                            title={
+                              auditIntegrity?.chainIntact !== false
+                                ? 'Tamper-Evident Keccak-256 Approval Chain Verified'
+                                : 'ALERT: Audit Chain Digest Verification Failed'
+                            }
+                          >
+                            <Text>
+                              Every sign-off record commits to the signer Jira accountId, exact EIP-712 safeTxHash, Domain Hash,
+                              Message Hash, timestamp, and previous record digest. If the transaction on this ticket is edited,
+                              prior approvals automatically become STALE TX HASH and do not count toward quorum.
+                            </Text>
+                          </SectionMessage>
+                          <DynamicTable
+                            head={auditHead}
+                            rows={auditRows}
+                            emptyView={<Text>No signer approvals or rejections recorded for this ticket yet.</Text>}
+                          />
+                        </Stack>
+                      </Box>
+                    </TabPanel>
+                  </Tabs>
+                )}
               </Stack>
             )}
-          </Box>
-        </TabPanel>
-
-        <TabPanel>
-          <Box paddingBlockStart="space.150">
-            <Stack space="space.150">
-              <SectionMessage
-                appearance={auditIntegrity?.chainIntact !== false ? 'success' : 'error'}
-                title={
-                  auditIntegrity?.chainIntact !== false
-                    ? 'Tamper-Evident Keccak-256 Approval Chain Verified'
-                    : 'ALERT: Audit Chain Digest Verification Failed'
-                }
-              >
-                <Text>
-                  Every sign-off record commits to the signer Jira accountId, exact EIP-712 safeTxHash, Domain Hash,
-                  Message Hash, timestamp, and previous record digest. If the transaction on this ticket is edited,
-                  prior approvals automatically become STALE TX HASH and do not count toward quorum.
-                </Text>
-              </SectionMessage>
-              <DynamicTable
-                head={auditHead}
-                rows={auditRows}
-                emptyView={<Text>No signer approvals or rejections recorded for this ticket yet.</Text>}
-              />
-            </Stack>
           </Box>
         </TabPanel>
 

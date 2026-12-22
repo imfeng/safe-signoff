@@ -1,6 +1,6 @@
 import { analyzeSafeTransaction, verifyAuditTrailIntegrity } from '../core/riskEngine';
 import { normalizeSafeTransaction, parseSafeTransactionJson } from '../core/parser';
-import { IssueSignoffState, NormalizedSafeTransaction, SafeOperation, SafeSignoffAnalysis, SafeVersion } from '../core/types';
+import { IssueSignoffState, NormalizedSafeTransaction, SafeOperation, SafeSignoffAnalysis, SafeVersion, TreasuryPolicy } from '../core/types';
 import {
   assertValidIssueKey,
   requireJiraPermissions,
@@ -103,12 +103,12 @@ export async function parseInputToNormalizedTx(input: {
  * Loads or auto-discovers the Safe transaction on a JSM ticket and re-evaluates it
  * deterministically against the latest Forge KVS Treasury Policy.
  */
-export async function ensureTicketSignoffEvaluation(issueKey: string): Promise<{
+export async function ensureTicketSignoffEvaluation(issueKey: string, currentPolicy?: TreasuryPolicy): Promise<{
   state: IssueSignoffState;
   analysis: SafeSignoffAnalysis;
 }> {
   const validKey = assertValidIssueKey(issueKey);
-  const policy = await getTreasuryPolicy();
+  const policy = currentPolicy ?? await getTreasuryPolicy();
   const existingState = await getIssueSignoffState(validKey);
 
   if (existingState.analysis) {
@@ -144,7 +144,10 @@ export async function ensureTicketSignoffEvaluation(issueKey: string): Promise<{
     analysis,
   }));
 
-  return { state: savedState, analysis: savedState.analysis! };
+  const activeAnalysis = savedState.analysis === analysis
+    ? analysis
+    : analyzeSafeTransaction(savedState.analysis!.transaction, policy);
+  return { state: { ...savedState, analysis: activeAnalysis }, analysis: activeAnalysis };
 }
 
 /**

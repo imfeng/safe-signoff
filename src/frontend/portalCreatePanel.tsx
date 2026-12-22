@@ -106,7 +106,7 @@ const PortalCreatePanelApp: React.FC = () => {
 
   return (
     <Stack space="space.150">
-      <Heading size="small">Treasury Safe Multisig Transaction Payload</Heading>
+      <Heading size="small">AI Web3 Safe Sign-off</Heading>
       <Text>
         Paste a Safe transaction or Safe Transaction Service URL below. Safe Sign-off deterministically decodes the
         calldata and computes the EIP-712 safeTxHash before submission so approvers can verify it on their hardware

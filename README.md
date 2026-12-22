@@ -1,6 +1,6 @@
-# Safe Sign-off — Deterministic Crypto Treasury Change-Control for Jira Service Management & Rovo
+# AI Web3 Safe Sign-off — Deterministic Crypto Treasury Change-Control for Jira Service Management & Rovo
 
-**Safe Sign-off** brings out-of-band change-control for [Safe](https://safe.global) multisig treasuries directly into **Jira Service Management (JSM)** and **Atlassian Rovo**.
+**AI Web3 Safe Sign-off** brings out-of-band change-control for [Safe](https://safe.global) multisig treasuries directly into **Jira Service Management (JSM)** and **Atlassian Rovo**.
 
  Built for **Codegeist 2026**:
 - **Grand Prize Category:** Apps for Specialized Industries (*Finance, Institutional Custody & Digital Asset Treasury Operations*)
@@ -69,7 +69,8 @@ In **February 2025**, attackers compromised a Safe{Wallet} developer workstation
 │                                      │  • rovo:mcp Tool Exposure          │  │
 │  ┌──────────────────────────────┐    └────────────────────────────────────┘  │
 │  │ Optional Allowlisted Egress  │                                            │
-│  │  • ONLY https://api.safe.global (Safe Transaction/Queue Service API)      │
+│  │  • https://api.safe.global for transaction lookups                       │
+│  │  • https://openrouter.ai for the requested 3-AI cross-check              │
 │  └──────────────────────────────┘                                            │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -104,6 +105,16 @@ Every module in [`manifest.yml`](./manifest.yml) was built directly against curr
 | Sharing Installation Link | Distribution | [Distribute your apps](https://developer.atlassian.com/platform/forge/distribute-your-apps/#start-sharing-your-app) |
 
 ---
+
+## 3-AI cross-check
+
+On the Jira issue checklist, select **Run 3-AI cross-check**. DeepSeek, Claude Fable and GPT Astra independently assess the proposed transaction. The checklist compares their answers with the treasury policy verdict and displays any disagreements or missing answers. **View audit report** shows the full hash, model findings and human approval count. Select **Add report to ticket** to post the report as a Jira comment.
+
+Sends decoded transaction data to three AI providers through OpenRouter. No names or comments are sent. Jira issue text, email addresses and signer identities stay in Jira. The request contains decoded calls, amounts, addresses, chain and nonce, relevant policy rules, finding codes and hashes. The app caches completed responses by transaction hash, policy version, evidence and model, and limits each installation to 30 uncached requests per model per UTC day.
+
+AI cross-check. This does not guarantee safety. Check the hashes on your hardware wallet. The existing policy verdict and signer attestation govern approvals.
+
+Configure an encrypted Forge `OPENROUTER_API_KEY` in the target environment and redeploy to activate the cross-check.
 
 ## Local Development, Node Version & Forge CLI Notes
 
@@ -188,7 +199,7 @@ Ticket decisions are saved in a versioned Forge custom entity. Each write checks
    - Open the Customer Portal form: Safe Sign-off's property panel renders automatically inside the form.
    - Select a preset (e.g., *Bybit-Style Malicious DelegateCall* or *Routine USDC Vendor Payout*) or paste any raw Safe JSON / EIP-712 payload / `api.safe.global` transaction URL, preview the instant deterministic `SafeTxHash` and risk flags, and submit the request.
 3. **Inspect & Sign Off in JSM Agent View (`jira:issuePanel`):**
-   - Open the created issue in Jira / JSM Agent View and open the **Safe Sign-off — Approval Checklist** panel.
+   - Open the created issue in Jira / JSM Agent View and open the **AI Web3 Safe Sign-off Checklist** panel.
    - Verify the **SafeTxHash (EIP-712)**, **Domain Hash**, and **Message Hash** against what a Ledger / Trezor / Keystone hardware wallet displays during EIP-712 signing.
    - Review decoded calls (including unpacked nested `MultiSend` operations) and risk flags (`UNTRUSTED_DELEGATECALL`, `DELEGATECALL_SELECTOR_SPOOFING`, `PROXY_IMPLEMENTATION_UPGRADE`, `APPROVE_UNLIMITED`, `VALUE_ABOVE_POLICY_LIMIT`, `ADDRESS_NOT_IN_ALLOWLIST`, `NONCE_GAP`, etc.).
    - Check the hardware-verification attestation box and click **Approve Hash** (or **Reject Transaction**) to append a Keccak-256 hash-chained audit record.

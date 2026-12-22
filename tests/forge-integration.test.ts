@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockKvsStore = new Map<string, unknown>();
 const mockSecretStore = new Map<string, string>();
@@ -184,6 +184,8 @@ import {
 } from '../src/backend/rovoActions';
 import { fetchTransactionFromSafeService } from '../src/backend/safeServiceClient';
 import { resolverHandler } from '../src/backend/resolvers';
+import { AI_REVIEWERS, type AiReviewBinding } from '../src/core/aiCrossCheck';
+import { reserveAiReview } from '../src/backend/storage';
 
 describe('Forge Rovo Actions, UI Kit Resolvers, and Allowlisted Safe Service Client (Mocked Atlassian APIs)', () => {
   beforeEach(() => {
@@ -197,6 +199,77 @@ describe('Forge Rovo Actions, UI Kit Resolvers, and Allowlisted Safe Service Cli
     mockJiraCalls.length = 0;
     mockIssueDescriptionJson = null;
     mockPortalPropertyPayload = null;
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('runs only for the current issue binding, caches the model answer, and posts it as plain text on request', async () => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-only-key');
+    const provider = vi.fn<typeof fetch>().mockImplementation(async (_url, options) => {
+      const request = JSON.parse(String(options?.body));
+      return new Response(JSON.stringify({
+        model: request.model,
+        choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
+          verdict: 'PASS',
+          sentence: 'This transfer matches the treasury policy.',
+          risk: 'The reviewer must confirm the intended wallet address.',
+          checks: [{ label: 'Recipient', result: 'ok', note: 'Allowed & within the cap.' }],
+        }) } }],
+      }));
+    });
+    vi.stubGlobal('fetch', provider);
+    mockIssueDescriptionJson = JSON.stringify(SAFE_TRANSACTION_PRESETS[0].input);
+    const call = (functionKey: string, payload = {} as Record<string, unknown>) => resolverHandler({
+      call: { functionKey, payload }, context: { extension: { issue: { key: 'TREAS-42' } } } as never,
+    }, { principal: { accountId: 'reader' } });
+    const before = await call('getIssueState') as { aiConfigured: boolean; aiBinding: AiReviewBinding };
+    expect(before.aiConfigured).toBe(true);
+    expect(provider).not.toHaveBeenCalled();
+
+    const request = { model: AI_REVIEWERS[0].key, binding: before.aiBinding, issueKey: 'WRONG-2' };
+    const first = await call('runAiCrossCheck', request);
+    expect(first).toMatchObject({ status: 'done', binding: before.aiBinding, review: { verdict: 'PASS' } });
+    expect(await call('runAiCrossCheck', request)).toEqual(first);
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect(mockJiraCalls.some(({ url, method }) => url.endsWith('/comment') && method === 'POST')).toBe(false);
+
+    expect(await call('postAiCrossCheckReport', { binding: before.aiBinding, completed: ['deepseek'] }))
+      .toEqual({ commentId: 'comment-9001' });
+    const comment = mockJiraCalls.find(({ url, method }) => url.endsWith('/comment') && method === 'POST');
+    expect(comment?.url).toBe('/rest/api/3/issue/TREAS-42/comment');
+    expect(comment?.body).toMatchObject({ body: { content: expect.arrayContaining([
+      { type: 'paragraph', content: [{ type: 'text', text: '1 / 3 answered' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Recipient — ok · Allowed & within the cap.' }] },
+    ]) } });
+
+    await call('analyzeAndAttachTransaction', { issueKey: 'TREAS-42', ...SAFE_TRANSACTION_PRESETS[1].input });
+    expect(await call('runAiCrossCheck', request)).toEqual({ status: 'outdated' });
+    await expect(call('postAiCrossCheckReport', { binding: before.aiBinding, completed: ['deepseek'] }))
+      .rejects.toThrow('out of date');
+    expect(provider).toHaveBeenCalledTimes(1);
+
+    vi.stubEnv('OPENROUTER_API_KEY', '');
+    const current = await call('getIssueState') as typeof before;
+    expect(current.aiConfigured).toBe(false);
+    expect(await call('runAiCrossCheck', { ...request, binding: current.aiBinding }))
+      .toEqual({ status: 'not_configured' });
+    expect(provider).toHaveBeenCalledTimes(1);
+  });
+
+  it('reserves at most thirty uncached reviews per model per day and rejects a duplicate in flight', async () => {
+    const sameRequest = await Promise.all([
+      reserveAiReview('deepseek', 'same-cache-key'),
+      reserveAiReview('deepseek', 'same-cache-key'),
+    ]);
+    expect(sameRequest.sort()).toEqual(['reserved', 'unavailable']);
+    for (let i = 0; i < 29; i++) {
+      expect(await reserveAiReview('deepseek', `review-${i}`)).toBe('reserved');
+    }
+    expect(await reserveAiReview('deepseek', 'over-budget')).toBe('rate_limited');
+    expect(await reserveAiReview('gpt', 'same-cache-key')).toBe('reserved');
   });
 
   it('requires caller permissions before accessing issue records or changing policy', async () => {

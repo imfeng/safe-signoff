@@ -178,7 +178,7 @@ const AdminPolicyPageApp: React.FC = () => {
 
   return (
     <Stack space="space.250">
-      <Heading size="medium">Safe Sign-off — Treasury Policy & Allowlist Administration</Heading>
+      <Heading size="medium">AI Web3 Safe Sign-off — Treasury Policy & Allowlist Administration</Heading>
       <Text>
         Configure deterministic change-control rules enforced by both the JSM Sign-off Checklist Panel and the Safe
         Sign-off Reviewer Rovo Agent. Policies are persisted in Atlassian Forge hosted storage (@forge/kvs).
