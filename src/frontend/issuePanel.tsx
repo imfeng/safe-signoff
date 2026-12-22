@@ -23,6 +23,7 @@ import ForgeReconciler, {
   TextArea,
   Textfield,
   useProductContext,
+  xcss,
 } from '@forge/react';
 import { events, rovo, showFlag } from '@forge/bridge';
 import type { SafeTransactionPreset } from '../core/presets';
@@ -32,7 +33,7 @@ import {
   type AiReviewBinding, type AiReviewerKey, type AiReviewResponse,
 } from '../core/aiCrossCheck';
 import CrossCheckView, { type Card } from './crossCheckView';
-import { callResolver, DecodedCallsTable, HardwareHashCard, RiskFlagsList, VerdictBanner } from './shared';
+import { callResolver, DecodedCallsTable, HardwareHashCard, RiskFlagsList } from './shared';
 
 interface IssuePanelResponse {
   issueKey: string;
@@ -76,9 +77,39 @@ const VERSION_OPTIONS = [
   { label: 'Safe v1.1.1 (Legacy EIP-712 without chainId)', value: '1.1.1' },
 ];
 
+const panelWidth = xcss({ width: '100%', minWidth: '0', flexGrow: 1 });
+const summaryRow = xcss({ borderRadius: 'radius.medium' });
+
+function Disclosure({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Stack space="space.100">
+      <Inline>
+        <Button appearance="subtle" iconBefore={open ? 'chevron-down' : 'chevron-right'} onClick={() => setOpen(!open)}>
+          {label}
+        </Button>
+      </Inline>
+      {open && <Box paddingInlineStart="space.150">{children}</Box>}
+    </Stack>
+  );
+}
+
+function StepLink({ label, result, tone = 'neutral', onClick }: {
+  label: string; result: string; tone?: 'neutral' | 'danger' | 'warning' | 'success'; onClick: () => void;
+}) {
+  return (
+    <Box backgroundColor={`color.background.${tone}`} padding="space.050" xcss={summaryRow}>
+      <Inline alignBlock="center" space="space.075" shouldWrap>
+        <Button appearance="subtle" iconBefore="chevron-right" onClick={onClick}>{label}</Button>
+        <Text weight="medium">{result}</Text>
+      </Inline>
+    </Box>
+  );
+}
+
 const PROPOSAL_ATTACHED_FLAG = {
   title: 'Proposal attached',
-  description: 'Open 1. Sign-off Checklist and select Review request to see the proposal and earlier decisions.',
+  description: 'Open Checklist to review the proposal or Audit trail to see earlier decisions.',
 };
 
 function showSaveFlag(message: { title: string; description: string }) {
@@ -109,7 +140,7 @@ const IssuePanelApp: React.FC = () => {
   const startingCrossCheck = useRef(false);
   const [crossCheck, setCrossCheck] = useState<CrossCheckRun | null>(null);
   const [postingAiReport, setPostingAiReport] = useState(false);
-  const [showRequestReview, setShowRequestReview] = useState(false);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
 
   // Signer attestation state
   const [hwVerified, setHwVerified] = useState(false);
@@ -256,13 +287,13 @@ const IssuePanelApp: React.FC = () => {
       setApprovalNote('');
       setStatusBanner(
         decision === 'APPROVED'
-          ? `Recorded cryptographic sign-off for ${res.state.analysis?.hashes.safeTxHash.slice(0, 14)}...`
+          ? `Recorded approval for ${res.state.analysis?.hashes.safeTxHash.slice(0, 14)}...`
           : 'Recorded rejection in audit trail.',
       );
       showSaveFlag(
         decision === 'APPROVED'
-          ? { title: 'Approval recorded', description: 'Select Review request, then open 2. Audit Trail to see which proposal you approved.' }
-          : { title: 'Rejection recorded', description: 'Select Review request, then open 2. Audit Trail to see which proposal you rejected.' },
+          ? { title: 'Approval recorded', description: 'Open Audit trail to see which proposal you approved.' }
+          : { title: 'Rejection recorded', description: 'Open Audit trail to see which proposal you rejected.' },
       );
     } catch (err) {
       setErrorMsg((err as Error).message);
@@ -307,6 +338,7 @@ const IssuePanelApp: React.FC = () => {
   };
 
   const analysis = bundle?.state.analysis ?? null;
+  useEffect(() => { setStep(1); }, [issueKey, analysis?.hashes.safeTxHash]);
   const policy = bundle?.policy;
   const auditIntegrity = bundle?.auditIntegrity;
   const aiBinding = bundle?.aiBinding;
@@ -411,11 +443,34 @@ const IssuePanelApp: React.FC = () => {
   }
 
   const approvals = bundle?.state.approvals ?? [];
-  const approvalCountLabel = `${auditIntegrity?.validCountForActiveHash ?? 0} / ${policy?.requiredJiraApprovals ?? 2} approvals recorded`;
+  const approvalCountLabel = aiApprovalStatus(auditIntegrity?.validCountForActiveHash ?? 0,
+    policy?.requiredJiraApprovals ?? 2, auditIntegrity?.rejectionsForActiveHash ?? 0);
   const hasUntrustedDelegateCall = analysis?.riskFlags.some(({ code }) => code === 'UNTRUSTED_DELEGATECALL');
   const hasZeroTransfer = analysis?.flattenedCalls.some(({ operation, tokenDetail }) => operation === 0 &&
     tokenDetail?.isKnownToken && tokenDetail.rawAmount === '0' &&
     (tokenDetail.action === 'transfer' || tokenDetail.action === 'transferFrom'));
+
+  const verdict = analysis?.policyDecision;
+  const verdictLabel = verdict === 'BLOCK' ? 'Approval blocked' : verdict === 'PASS' ? 'Policy check passed' : 'Approval needs review';
+  const transfer = analysis?.decodedCall.tokenDetail;
+  const recipient = transfer?.isKnownToken && transfer.action === 'transfer' && analysis
+    ? policy?.allowlist.find(entry => entry.address.toLowerCase() === transfer.counterparty.toLowerCase()
+      && (!entry.chains?.length || entry.chains.includes(analysis.transaction.chainId))) : undefined;
+  const summary = analysis?.transaction.operation === 1
+    ? 'Lets another program act as this wallet.'
+    : recipient && transfer ? `Sends ${transfer.formattedAmount} to ${recipient.label}.`
+    : analysis ? aiTransactionSummary(analysis) : '';
+  const aiFinished = Boolean(crossCheck && !crossCheckStale && !crossCheckRunning);
+  const runIsPrimary = aiConfigured && !aiFinished;
+  const aiBlock = cards.some(card => card.verdict === 'BLOCK');
+  const aiResult = crossCheckStale ? 'Cross-check out of date'
+    : !crossCheck ? 'AI check not run'
+    : [
+        crossCheckRunning ? 'Checking…' : '',
+        consensus.participation,
+        consensus.dissent ? 'AI reviewers disagree' : consensus.text,
+        aiBlock && consensus.tone !== 'agree' ? 'BLOCK' : '',
+      ].filter(Boolean).join(' · ');
 
   const auditHead = {
     cells: [
@@ -445,7 +500,7 @@ const IssuePanelApp: React.FC = () => {
         {
           key: 'decision',
           content: (
-            <Lozenge appearance={rec.decision === 'APPROVED' ? 'success' : 'danger'}>
+            <Lozenge appearance={rec.decision === 'APPROVED' ? 'success' : 'neutral'}>
               {rec.decision}
             </Lozenge>
           ),
@@ -483,9 +538,9 @@ const IssuePanelApp: React.FC = () => {
   });
 
   return (
-    <Stack space="space.200">
+    <Stack space="space.200" grow="fill">
       {errorMsg ? (
-        <SectionMessage appearance="error" title="Safe Sign-off Action Failed">
+        <SectionMessage appearance="warning" title="Safe Sign-off action failed">
           <Text>{errorMsg}</Text>
         </SectionMessage>
       ) : null}
@@ -498,160 +553,141 @@ const IssuePanelApp: React.FC = () => {
 
       <Tabs id="safe-signoff-tabs">
         <TabList>
-          <Tab>1. Sign-off Checklist</Tab>
-          <Tab>2. Attach / Load Transaction</Tab>
+          <Tab>Checklist</Tab>
+          <Tab>{`Audit trail (${approvals.length})`}</Tab>
+          <Tab>Attach transaction</Tab>
         </TabList>
 
         <TabPanel>
-          <Box paddingBlockStart="space.150">
+          <Box paddingBlockStart="space.150" xcss={panelWidth}>
             {!analysis ? (
-              <EmptyState
-                header="No Safe Multisig Transaction Attached Yet"
-                description="Switch to the '2. Attach / Load Transaction' tab to paste a Safe transaction, Safe Transaction Service URL, or load a verifiable real-world preset (including the Feb 2025 Bybit delegatecall exploit vector)."
-              />
+              <EmptyState header="No transaction attached" description="Open Attach transaction to paste a Safe transaction, enter its URL or load a sample." />
             ) : (
-              <Stack space="space.200">
-                <SectionMessage
-                  appearance={analysis.policyDecision === 'BLOCK' ? 'error' : analysis.policyDecision === 'PASS' ? 'success' : 'warning'}
-                  title={analysis.policyDecision === 'BLOCK'
-                    ? 'Approval blocked'
-                    : analysis.policyDecision === 'PASS' ? 'Policy check passed' : 'Approval needs a closer look'}
-                >
-                  <Stack space="space.050">
-                    {analysis.policyDecision === 'BLOCK' && hasZeroTransfer && <Text>Zero units</Text>}
-                    {analysis.policyDecision === 'BLOCK' && hasUntrustedDelegateCall && <Text>Untrusted delegate call</Text>}
-                    <Text>{approvalCountLabel}</Text>
+              <Stack space="space.150" grow="fill">
+                {step === 1 ? (
+                  <Stack space="space.150">
+                    <Heading size="medium">Step 1 of 3 · See</Heading>
+                    <SectionMessage appearance={verdict === 'BLOCK' ? 'error' : verdict === 'PASS' ? 'success' : 'warning'} title={verdictLabel}>
+                      <Stack space="space.075">
+                        <Text weight="bold">{summary}</Text>
+                        {verdict === 'BLOCK' && hasZeroTransfer && <Text>Zero units</Text>}
+                        {verdict === 'BLOCK' && hasUntrustedDelegateCall && <Text>Untrusted delegate call</Text>}
+                      </Stack>
+                    </SectionMessage>
+                    <Inline>
+                      <Button appearance="primary" onClick={() => setStep(2)}>Continue to AI check</Button>
+                    </Inline>
                   </Stack>
-                </SectionMessage>
-                <Inline>
-                  <Button appearance={showRequestReview ? 'subtle' : 'primary'} onClick={() => setShowRequestReview((open) => !open)}>
-                    {showRequestReview ? 'Hide request review' : 'Review request'}
-                  </Button>
-                </Inline>
+                ) : (
+                  <StepLink label="1. See" result={verdictLabel} onClick={() => setStep(1)}
+                    tone={verdict === 'BLOCK' ? 'danger' : verdict === 'PASS' ? 'success' : 'warning'} />
+                )}
 
-                <CrossCheckView
-                  configured={aiConfigured}
-                  stale={crossCheckStale}
-                  running={crossCheckRunning}
-                  onRun={runCrossCheck}
-                  cards={cards}
-                  consensus={consensus}
-                  report={{
-                    summary: aiTransactionSummary(analysis),
-                    safeTxHash: analysis.hashes.safeTxHash,
-                    policyVerdict: analysis.policyDecision,
-                    approvals: aiApprovalStatus(auditIntegrity?.validCountForActiveHash ?? 0,
-                      policy?.requiredJiraApprovals ?? 2, auditIntegrity?.rejectionsForActiveHash ?? 0),
-                  }}
-                  onPostReport={postCrossCheckReport}
-                  posting={postingAiReport}
-                />
+                {step === 2 ? (
+                  <Stack space="space.150">
+                    <CrossCheckView
+                      configured={aiConfigured}
+                      runIsPrimary={runIsPrimary}
+                      stale={crossCheckStale}
+                      running={crossCheckRunning}
+                      onRun={runCrossCheck}
+                      cards={cards}
+                      consensus={consensus}
+                      report={{
+                        summary,
+                        safeTxHash: analysis.hashes.safeTxHash,
+                        policyVerdict: analysis.policyDecision,
+                        approvals: approvalCountLabel,
+                      }}
+                      onPostReport={postCrossCheckReport}
+                      posting={postingAiReport}
+                    />
+                    <Inline>
+                      <Button appearance={runIsPrimary ? 'default' : 'primary'} onClick={() => setStep(3)}>Review request</Button>
+                    </Inline>
+                  </Stack>
+                ) : (
+                  <StepLink label="2. Check" result={aiResult} onClick={() => setStep(2)}
+                    tone={aiBlock ? 'danger' : consensus.tone === 'agree' && verdict === 'PASS' ? 'success'
+                      : crossCheck ? 'warning' : 'neutral'} />
+                )}
 
-                {showRequestReview && (
-                  <Tabs id="safe-signoff-request-review">
-                    <TabList>
-                      <Tab>Proposal & decision</Tab>
-                      <Tab>{`2. Audit Trail (${approvals.length})`}</Tab>
-                    </TabList>
-                    <TabPanel>
-                      <Box paddingBlockStart="space.150">
-                        <Stack space="space.200">
-                          <VerdictBanner
-                            analysis={analysis}
-                            policyName={policy?.policyName ?? 'Treasury Policy'}
-                            validApprovals={auditIntegrity?.validCountForActiveHash ?? 0}
-                            requiredApprovals={policy?.requiredJiraApprovals ?? 2}
-                          />
-
-                          <Inline space="space.100">
-                            <Button appearance="primary" onClick={handleOpenRovoAgent} isDisabled={submitting}>
-                              Ask Safe Sign-off Reviewer (Rovo AI)
-                            </Button>
-                            <Button appearance="default" onClick={handlePostStructuredComment} isDisabled={submitting}>
-                              Post Structured Review Comment
-                            </Button>
-                            <Button appearance="subtle" onClick={loadPanelData} isDisabled={submitting}>
-                              Refresh Policy & State
-                            </Button>
-                          </Inline>
-
-                          <HardwareHashCard analysis={analysis} />
-
-                          <DecodedCallsTable calls={analysis.flattenedCalls} />
-
-                          <RiskFlagsList flags={analysis.riskFlags} />
-
-                          <Box>
-                            <Stack space="space.150">
-                              <Heading size="small">Approver Hardware-Wallet Sign-off Attestation</Heading>
-                              <Checkbox
-                                name="hw-verified-checkbox"
-                                isChecked={hwVerified}
-                                onChange={(e) => setHwVerified(Boolean(e.target.checked))}
-                                label={`I physically compared safeTxHash (${analysis.hashes.safeTxHash.slice(0, 12)}...${analysis.hashes.safeTxHash.slice(-8)}) and Domain/Message hashes on my hardware wallet screen.`}
-                              />
-                              <Box>
-                                <Label labelFor="signoff-note-input">Optional Signer Verification Note</Label>
-                                <Textfield
-                                  id="signoff-note-input"
-                                  placeholder="e.g., Verified on Ledger Flex — matches invoice #INV-2026-884"
-                                  value={approvalNote}
-                                  onChange={(e) => setApprovalNote(e.target.value)}
-                                />
-                              </Box>
-                              {consensus.dissent && (
-                                <SectionMessage appearance="warning" title="AI reviewers disagree. A person must look closer.">
-                                  <Text>{consensus.dissent} differed from the policy check.</Text>
-                                  {consensus.participation && <Text>{consensus.participation}</Text>}
-                                </SectionMessage>
-                              )}
-                              <ButtonGroup>
-                                <Button
-                                  appearance="primary"
-                                  isDisabled={submitting || !hwVerified || analysis.policyDecision === 'BLOCK' || !auditIntegrity?.chainIntact}
-                                  onClick={() => handleSignoffDecision('APPROVED')}
-                                >
-                                  Approve & Bind to Hash
-                                </Button>
-                                <Button
-                                  appearance="danger"
-                                  isDisabled={submitting}
-                                  onClick={() => handleSignoffDecision('REJECTED')}
-                                >
-                                  Reject Transaction
-                                </Button>
-                              </ButtonGroup>
-                            </Stack>
-                          </Box>
-                        </Stack>
-                      </Box>
-                    </TabPanel>
-                    <TabPanel>
-                      <Box paddingBlockStart="space.150">
-                        <Stack space="space.150">
-                          <SectionMessage
-                            appearance={auditIntegrity?.chainIntact !== false ? 'success' : 'error'}
-                            title={
-                              auditIntegrity?.chainIntact !== false
-                                ? 'Tamper-Evident Keccak-256 Approval Chain Verified'
-                                : 'ALERT: Audit Chain Digest Verification Failed'
-                            }
-                          >
-                            <Text>
-                              Every sign-off record commits to the signer Jira accountId, exact EIP-712 safeTxHash, Domain Hash,
-                              Message Hash, timestamp, and previous record digest. If the transaction on this ticket is edited,
-                              prior approvals automatically become STALE TX HASH and do not count toward quorum.
-                            </Text>
-                          </SectionMessage>
-                          <DynamicTable
-                            head={auditHead}
-                            rows={auditRows}
-                            emptyView={<Text>No signer approvals or rejections recorded for this ticket yet.</Text>}
-                          />
-                        </Stack>
-                      </Box>
-                    </TabPanel>
-                  </Tabs>
+                {step === 3 ? (
+                  <Stack space="space.150">
+                    <Inline alignBlock="center" spread="space-between" space="space.100" shouldWrap>
+                      <Heading size="medium">Step 3 of 3 · Decide</Heading>
+                      <Text color="color.text.subtle">{approvalCountLabel}</Text>
+                    </Inline>
+                    <Stack space="space.050">
+                      <Text weight="bold">{summary}</Text>
+                      <Text>Compare this safeTxHash with your hardware wallet.</Text>
+                      <Box xcss={xcss({ overflowX: 'auto' })}><Code>{analysis.hashes.safeTxHash}</Code></Box>
+                      <Text size="small">Find the domain and message hashes in Technical details → EIP-712 details.</Text>
+                    </Stack>
+                    <Checkbox
+                      name="hw-verified-checkbox"
+                      isChecked={hwVerified}
+                      onChange={(e) => setHwVerified(Boolean(e.target.checked))}
+                      label="I compared the safeTxHash, domain hash and message hash on my hardware wallet."
+                    />
+                    <Box>
+                      <Label labelFor="signoff-note-input">Decision note (optional)</Label>
+                      <Textfield
+                        id="signoff-note-input"
+                        placeholder="Why are you approving or rejecting this request?"
+                        value={approvalNote}
+                        onChange={(e) => setApprovalNote(e.target.value)}
+                      />
+                    </Box>
+                    {consensus.dissent && (
+                      <SectionMessage appearance="warning" title="AI reviewers disagree. A person must look closer.">
+                        <Text>{consensus.dissent} differed from the policy check.</Text>
+                        {consensus.participation && <Text>{consensus.participation}</Text>}
+                      </SectionMessage>
+                    )}
+                    <ButtonGroup>
+                      <Button
+                        appearance={verdict === 'BLOCK' ? 'default' : 'primary'}
+                        isDisabled={submitting || !hwVerified || analysis.policyDecision === 'BLOCK' || !auditIntegrity?.chainIntact}
+                        onClick={() => handleSignoffDecision('APPROVED')}
+                      >
+                        Approve & Bind to Hash
+                      </Button>
+                      <Button
+                        appearance={verdict === 'BLOCK' ? 'primary' : 'default'}
+                        isDisabled={submitting}
+                        onClick={() => handleSignoffDecision('REJECTED')}
+                      >
+                        Reject Transaction
+                      </Button>
+                    </ButtonGroup>
+                    <Disclosure label="Technical details">
+                      <Stack space="space.100">
+                        <Disclosure label="EIP-712 details"><HardwareHashCard analysis={analysis} /></Disclosure>
+                        <Disclosure label="Call breakdown"><DecodedCallsTable calls={analysis.flattenedCalls} /></Disclosure>
+                        <Disclosure label="Policy and risk flags">
+                          <Stack space="space.100">
+                            <Text weight="bold">{policy?.policyName ?? 'Treasury policy'} · {verdict}</Text>
+                            <Text>{`Risk: ${analysis.overallSeverity} · Score ${analysis.riskScore} · ${analysis.aggregates.totalCallCount} operations · ${analysis.aggregates.totalNativeValueEth} native outflow`}</Text>
+                            <RiskFlagsList flags={analysis.riskFlags} />
+                          </Stack>
+                        </Disclosure>
+                        <Inline space="space.100" shouldWrap>
+                          <Button appearance="default" onClick={handleOpenRovoAgent} isDisabled={submitting}>
+                            Ask Safe Sign-off Reviewer (Rovo AI)
+                          </Button>
+                          <Button appearance="default" onClick={handlePostStructuredComment} isDisabled={submitting}>
+                            Post Structured Review Comment
+                          </Button>
+                          <Button appearance="subtle" onClick={loadPanelData} isDisabled={submitting}>
+                            Refresh Policy & State
+                          </Button>
+                        </Inline>
+                      </Stack>
+                    </Disclosure>
+                  </Stack>
+                ) : (
+                  <StepLink label="3. Decide" result={approvalCountLabel} onClick={() => setStep(3)} />
                 )}
               </Stack>
             )}
@@ -659,7 +695,32 @@ const IssuePanelApp: React.FC = () => {
         </TabPanel>
 
         <TabPanel>
-          <Box paddingBlockStart="space.150">
+          <Box paddingBlockStart="space.150" xcss={panelWidth}>
+            <Stack space="space.150">
+              <SectionMessage
+                appearance={auditIntegrity?.chainIntact !== false ? 'success' : 'warning'}
+                title={
+                  auditIntegrity?.chainIntact !== false
+                    ? 'Approval history matches its recorded hashes'
+                    : 'Approval history failed its integrity check'
+                }
+              >
+                <Text>
+                  Each decision is tied to a reviewer, a time and the exact transaction hashes.
+                  Only approvals matching the current transaction count.
+                </Text>
+              </SectionMessage>
+              <DynamicTable
+                head={auditHead}
+                rows={auditRows}
+                emptyView={<Text>No signer approvals or rejections recorded for this ticket yet.</Text>}
+              />
+            </Stack>
+          </Box>
+        </TabPanel>
+
+        <TabPanel>
+          <Box paddingBlockStart="space.150" xcss={panelWidth}>
             <Stack space="space.250">
               <Box>
                 <Stack space="space.100">
@@ -794,7 +855,7 @@ const IssuePanelApp: React.FC = () => {
                   />
 
                   <Button
-                    appearance="primary"
+                    appearance="default"
                     isDisabled={submitting || !safeAddress.trim() || !toAddress.trim()}
                     onClick={handleAttachStructured}
                   >

@@ -22,6 +22,7 @@ export interface CrossCheckViewProps {
   configured: boolean;
   stale: boolean;
   running: boolean;
+  runIsPrimary: boolean;
   onRun: () => void;
   cards: Card[];
   consensus: { tone: 'agree' | 'disagree' | 'incomplete' | 'none'; text: string };
@@ -34,7 +35,7 @@ const disclosure = 'Sends decoded transaction data to three AI providers through
 const rule = 'Agreement requires three valid answers matching the treasury policy verdict.';
 const panel = xcss({ borderRadius: 'radius.large' });
 const cardStyle = xcss({
-  flexGrow: 1, width: '0', minWidth: '134px', borderRadius: 'radius.medium',
+  flexGrow: 1, width: '0', minWidth: '150px', borderRadius: 'radius.medium',
   borderStyle: 'solid', borderWidth: 'border.width', borderColor: 'color.border',
 });
 const modelNames: Record<string, string> = {
@@ -43,7 +44,7 @@ const modelNames: Record<string, string> = {
   'openai/gpt-6.3-astra': 'GPT Astra 6.3',
 };
 const verdictColor = { PASS: 'success', ESCALATE: 'warning', BLOCK: 'danger' } as const;
-const checkColor = { ok: 'success', problem: 'danger', unclear: 'warning' } as const;
+const checkColor = { ok: 'success', problem: 'warning', unclear: 'warning' } as const;
 
 function answer({ configured, stale, running, cards, report, consensus }: CrossCheckViewProps): {
   title: string; detail?: string; color: BoxProps['backgroundColor'];
@@ -52,7 +53,6 @@ function answer({ configured, stale, running, cards, report, consensus }: CrossC
   const count = `${replies.length} / 3 answered`;
   const blocked = report.policyVerdict === 'BLOCK';
   const color = blocked ? 'color.background.danger' : 'color.background.warning';
-  const policyStop = 'Treasury policy blocks this transaction.';
   const disagreement = consensus.tone === 'disagree' ? AI_DISAGREEMENT_TEXT : undefined;
   if (!configured) {
     return { title: '3-AI cross-check is not configured on this installation', color };
@@ -71,15 +71,14 @@ function answer({ configured, stale, running, cards, report, consensus }: CrossC
     return { title: 'Compare three AI reviews', color: 'color.background.discovery' };
   }
   if (replies.length !== 3) {
-    return { title: count, detail: disagreement ?? (blocked ? policyStop : undefined), color };
+    return { title: count, detail: disagreement ?? 'Review is incomplete.', color };
   }
   if (disagreement) {
-    return { title: disagreement, detail: blocked ? policyStop : undefined, color };
+    return { title: disagreement, color };
   }
   if (consensus.tone === 'agree') {
     const appearance = report.policyVerdict === 'PASS' ? 'color.background.success' : color;
-    const detail = report.policyVerdict === 'PASS' ? 'Now a person decides.' : blocked ? policyStop : 'A person must look closer.';
-    return { title: consensus.text, detail, color: appearance };
+    return { title: consensus.text, color: appearance };
   }
   return { title: count, detail: 'Review is incomplete.', color };
 }
@@ -93,24 +92,36 @@ function Verdict({ card }: { card: Card }) {
   return <Lozenge appearance={card.agrees === false && card.verdict === 'PASS' ? 'warning' : verdictColor[card.verdict]} isBold>{card.verdict}</Lozenge>;
 }
 
-function Review({ card, details }: { card: Card; details: boolean }) {
+function Review({ card, details, compact = false }: { card: Card; details: boolean; compact?: boolean }) {
+  const [showChecks, setShowChecks] = useState(false);
   const answered = card.answeredAt && new Date(card.answeredAt);
+  const expanded = details && (!compact || showChecks);
   return (
-    <Stack space="space.100">
-      <Heading size="small">{modelNames[card.modelId] ?? card.name}</Heading>
-      <Inline><Verdict card={card} /></Inline>
-      {details && <Text size="small" color="color.text.subtle">{card.modelId}</Text>}
+    <Stack space="space.075">
+      <Inline space="space.100" alignBlock="center" spread="space-between" shouldWrap>
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          <Heading size={details ? 'small' : 'xsmall'}>{modelNames[card.modelId] ?? card.name}</Heading>
+          <Verdict card={card} />
+        </Inline>
+        {compact && card.status === 'done' && (
+          <Button appearance="subtle" spacing="compact" iconBefore={showChecks ? 'chevron-down' : 'chevron-right'}
+            onClick={() => setShowChecks(open => !open)}>
+            {showChecks ? 'Hide checks' : 'Show checks'}
+          </Button>
+        )}
+      </Inline>
       {details && card.status === 'done' && card.agrees === false && <Text weight="bold" color="color.text.warning">Differs from policy</Text>}
       {details && card.status === 'done' && card.risk && <Text weight="bold">{card.risk}</Text>}
       {details && card.sentence && <Text>{card.sentence}</Text>}
-      {details && card.checks?.slice(0, 4).map((check, i) => (
+      {expanded && <Text size="small" color="color.text.subtle">{card.modelId}</Text>}
+      {expanded && card.checks?.slice(0, 4).map((check, i) => (
         <Inline key={i} space="space.100" alignBlock="center" shouldWrap>
           <Lozenge appearance={checkColor[check.result]}>{check.result}</Lozenge>
           <Text weight="bold">{check.label}</Text>
           <Text>{check.note}</Text>
         </Inline>
       ))}
-      {details && answered && (
+      {expanded && answered && (
         <Text size="small" color="color.text.subtle">
           Answered {Number.isFinite(answered.getTime()) ? answered.toUTCString() : card.answeredAt}
         </Text>
@@ -145,10 +156,10 @@ export default function CrossCheckView(props: CrossCheckViewProps) {
   };
 
   return (
-    <Stack space="space.150">
+    <Stack space="space.150" grow="fill">
       <Inline alignBlock="center" spread="space-between" space="space.100" shouldWrap>
-        <Heading size="medium">3-AI cross-check</Heading>
-        <Button appearance="primary" isDisabled={!configured || running || posting} onClick={onRun}>Run 3-AI cross-check</Button>
+        <Heading size="medium">Step 2 of 3 · Check</Heading>
+        <Button appearance={props.runIsPrimary ? 'primary' : 'default'} isDisabled={!configured || running || posting} onClick={onRun}>Run 3-AI cross-check</Button>
       </Inline>
       <Box padding="space.200" backgroundColor={banner.color} xcss={panel} role="status">
         <Inline alignBlock="center" spread="space-between" space="space.150" shouldWrap>
@@ -186,7 +197,7 @@ export default function CrossCheckView(props: CrossCheckViewProps) {
                   </Stack>
                   {cards.map(card => (
                     <Box key={card.key} padding="space.150" backgroundColor="color.background.neutral" xcss={panel}>
-                      <Review card={card} details />
+                      <Review card={card} details compact />
                     </Box>
                   ))}
                   <Stack space="space.075">
@@ -196,7 +207,7 @@ export default function CrossCheckView(props: CrossCheckViewProps) {
                     <Text size="small">{disclosure}</Text>
                     <Text size="small">{AI_LIMITS_TEXT}</Text>
                   </Stack>
-                  {postError && <Text color="color.text.danger">Could not confirm the comment. Check the ticket before trying again.</Text>}
+                  {postError && <Text color="color.text.warning">Could not confirm the comment. Check the ticket before trying again.</Text>}
                 </Stack>
               ) : (
                 <Stack space="space.200">
