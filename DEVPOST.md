@@ -4,7 +4,7 @@ AI Web3 Safe Sign-off
 
 ## Elevator pitch
 
-Three AIs check what you're really signing. You decide. In Jira, compare a routine payroll payment with a transfer of zero that could give someone else control of a shared wallet.
+Jira, Rovo and 3 AIs help protect company funds. See what a crypto transaction really does before anyone signs, with the risks explained on the ticket. You decide.
 
 ## About the project
 
@@ -34,6 +34,8 @@ Both demo transactions look like transfers. Safe Sign-off decodes the wallet ins
 
 - “Pay the team: 85,000 USDC” proposes a payment to an approved account. It passes the policy check with **0 / 2 approvals recorded**.
 - “Approve a transfer of 0 tokens” uses `DELEGATECALL`, which would let an untrusted program act as the wallet. It could change who controls the wallet. The checklist blocks approval.
+
+The summaries at the top of both demo tickets are sample text we wrote with AI. The app’s own explanation appears in its checklist.
 
 The app links each decision to the transaction’s digital fingerprint (`safeTxHash`). **Old approvals stop counting when the hash changes.** Earlier decisions stay in the audit trail. Wallet owners sign outside Jira. The app never signs or moves funds.
 
@@ -80,6 +82,10 @@ Ask Safe Sign-off Reviewer, “Why flag a transfer of zero?” Rovo can explain 
 ### What's next
 
 We want to test whether reviewers notice a changed proposal on a familiar ticket. We’d check both the decision and the transaction hash against an answer key.
+
+### About the maker
+
+**imfeng** is a DeFi smart-contract developer with 6+ years of experience and multiple Web3 hackathon awards.
 
 ## Built with
 
@@ -155,4 +161,4 @@ Forge let us share the same checks across Jira, the portal and Rovo. We used con
 
 ## Which AI tools have you leveraged
 
-Claude Code coordinated the work, made the gallery images, recorded the live demo and handled submission steps. OpenAI Codex helped write and review the code and copy, deployed the app, seeded demo data and edited the video. Cursor assisted with development. Grok Bot filled in the Devpost form. We used ElevenLabs text-to-speech for narration.
+Claude Code coordinated the work, made the gallery images and background music, recorded the live demo and handled submission steps. OpenAI Codex helped write and review the code and copy, deployed the app, seeded demo data and edited the video. Cursor assisted with development. Grok Bot filled in the Devpost form. We used ElevenLabs text-to-speech for narration.
