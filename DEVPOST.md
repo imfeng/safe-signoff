@@ -1,59 +1,83 @@
 ## Project name
 
-Safe Sign-off
+AI Web3 Safe Sign-off
 
 ## Elevator pitch
 
-A transfer of zero could change who controls a shared crypto wallet. Safe Sign-off shows finance teams the risk in Jira and flags old approvals when the proposal changes.
+Three AIs check what you're really signing. You decide. In Jira, compare a routine payroll payment with a transfer of zero that could give someone else control of a shared wallet.
 
 ## About the project
 
+**Three AIs check what you're really signing. You decide.**
+
 ### Inspiration
 
-A finance reviewer sees a request to transfer zero. Signing it could **give someone else control of the team’s crypto wallet**. Safe Sign-off flags the risk on the Jira ticket and records exactly what the reviewer checked.
+Would you sign a transfer of zero? In our example, that signature could give someone else control of a shared crypto wallet. We built Safe Sign-off so finance reviewers can see what the wallet would do before anyone signs.
 
-We built this for teams that use Safe, a wallet several people can manage together. In February 2025, the [Safe Ecosystem Foundation](https://safefoundation.org/blog/safe-ecosystem-foundation-statement) shared the wallet team’s preliminary finding that a compromised developer machine led to a **disguised transaction proposal** targeting Bybit. The [FBI](https://www.ic3.gov/PSA/2025/PSA250226) estimated the theft at approximately $1.5 billion in virtual assets.
+Three attacks involving shared wallets caused **about $1.8 billion in reported losses**.
 
-We wanted a second place to read the wallet instructions before signing. We chose Jira Service Management because the request is where finance can ask **which proposal did we actually approve?**
+- Bybit lost about [$1.5 billion in 2025](https://www.ic3.gov/PSA/2025/PSA250226). The Safe team described a [disguised transaction proposal](https://safefoundation.org/blog/safe-ecosystem-foundation-statement).
+- WazirX lost [nearly $235 million in 2024](https://www.halborn.com/blog/post/explained-the-wazirx-hack-july-2024). WazirX reported a mismatch between the screen and the transaction.
+- The October 2024 attack on Radiant Capital cost [an estimated $53 million](https://www.halborn.com/blog/post/explained-the-radiant-capital-hack-october-2024). Signers saw different instructions from those sent to their devices.
+
+Safe reported [2.73 million active accounts in June 2026 and $39.35 billion in transfers in Q2 2026](https://safefoundation.org/reports/q2-2026). Those figures describe the wallet network.
 
 ### What it does
 
-Both examples say `transfer`. Under the same treasury policy, **the larger payment passes and the zero transfer is blocked**.
+Both demo transactions look like transfers. Safe Sign-off decodes the wallet instructions on each Jira ticket.
 
-- A payroll request proposes sending 85,000 USDC, a digital currency, to an approved payroll account. The checklist shows **PASS with 0 / 2 approvals recorded**. Both reviewers still need to decide.
-- The zero transfer uses `DELEGATECALL`, an instruction that lets another program act as the wallet. Here, **the program is untrusted** and could rewrite the wallet’s settings. The app raises four warnings, rates the risk CRITICAL and blocks approval in the checklist.
+- “Pay the team: 85,000 USDC” proposes a payment to an approved account. It passes the policy check with **0 / 2 approvals recorded**.
+- “Approve a transfer of 0 tokens” uses `DELEGATECALL`, which would let an untrusted program act as the wallet. It could change who controls the wallet. The checklist blocks approval.
 
-Safe Sign-off calculates a digital fingerprint for the proposal, called the Safe transaction hash (`safeTxHash`). **Each decision stays with that fingerprint**. Reject the zero transfer, then attach a revised proposal to the same ticket. The rejection stays in the audit trail, marked STALE TX HASH. Approvals for a different hash don’t count.
+The app links each decision to the transaction’s digital fingerprint (`safeTxHash`). **Old approvals stop counting when the hash changes.** Earlier decisions stay in the audit trail. Wallet owners sign outside Jira. The app never signs or moves funds.
 
-**Wallet owners decide whether to sign outside Jira.** Safe Sign-off never signs or moves funds.
+### Three AIs check. People decide.
+
+DeepSeek V4 Pro, Claude Fable 5.2 and GPT Astra 6.3 each see the decoded instructions, treasury rules and individual findings. They don’t see the policy verdict or one another’s answers.
+
+In our live runs, all three returned PASS for payroll and BLOCK for zero. The checklist flags missing answers and disagreements with policy. You can read each explanation or add the combined report to the ticket. **AI can’t change the policy verdict or approve a request.** All three models can be wrong.
+
+### Built for company controls
+
+Finance teams can trace decisions in Jira, but the app can’t stop anyone from signing outside Jira.
+
+| Control or guidance | How Safe Sign-off helps |
+| --- | --- |
+| [NIST SP 800-53 AC-3(2) Dual Authorization](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-3/ac-3-2/) — “Dual authorization mechanisms require the approval of two authorized individuals to execute.” | The checklist counts one approval per Jira account. An admin sets the target, which defaults to two distinct accounts. |
+| ISO/IEC 27001:2022 Annex A [5.3 Segregation of duties](https://www.isms.online/iso-27001/annex-a-2022/5-3-segregation-of-duties-2022/) and [8.32 Change management](https://www.isms.online/iso-27001/annex-a-2022/8-32-change-management-2022/) | Each approval covers one transaction and stops counting when its hash changes. Requesters can still approve their own requests. |
+| [SEAL (Security Alliance) multisig guidance](https://frameworks.securityalliance.org/multisig-for-protocols/registration-and-documentation) — “Verify every transaction before signing.” “Retention: 3 years minimum.” | Reviewers can inspect the decoded transaction and compare its fingerprint on their hardware wallet. A tamper-evident audit trail records who decided and any reason they gave. Your team sets and enforces its own retention policy. |
+
+The app supports these controls. It is not a certification, and your auditor decides what counts.
 
 ### How we built it
 
-A Forge panel previews the policy result and hash on the request form. The Jira checklist shows the recipient, amount and operation. **The same TypeScript code checks the proposal** in the portal, the checklist and the Rovo agent’s tools. It uses ethers to read wallet instructions and calculate the hashes. Forge stores the policy, analysis and review history.
+The Jira Service Management portal, checklist and Rovo tools share TypeScript code that uses ethers to decode Safe transactions and calculate hashes. Reviewers can paste transaction JSON or load an example.
+
+The optional cross-check sends decoded transaction data, including wallet addresses, to three providers through OpenRouter. It leaves out reviewer names, emails and Jira comments. Forge compares the answers with the policy verdict and can reuse cached answers.
 
 ### Challenges
 
-What if one reviewer clicks Approve just as a colleague replaces the proposal? **We check the hash again when saving.** If another update gets there first, we read the latest record and refuse to save a decision against a different hash.
+What if a colleague replaces the proposal while you’re approving it? We check the hash again when saving. If it changed, we refuse the approval.
 
 ### Accomplishments
 
-All 24 offline tests passed. In tests with simulated Forge storage, **both reviewers’ approvals survived** when they reviewed the same proposal at once. When a replacement arrived first, the app refused the old approval.
+**All 32 offline tests passed.** In a simulated Forge storage test, the app saved both approvals when two reviewers acted at once. It refused an approval when a replacement arrived first.
 
 ### What we learned
 
-A green policy check can look like permission to sign. We put **the human approval count beside the verdict**. To approve, a reviewer must confirm that they compared the hashes on their hardware wallet, a physical signing device. The app records that statement. It cannot see the device.
+A green check can look like permission to sign. We show the approval count beside “3. Decide”. Reviewers must confirm they compared the hashes on their hardware wallet before approving. The app records that statement. It can’t see the device.
 
 ### Best Agents - Rovo/Assignable agents
 
-Ask Safe Sign-off Reviewer why the zero transfer is blocked. **Rovo explains the finding and leaves the decision to a person.** Its Forge tools supply the wallet instructions and policy results. On request, the agent can post a structured Jira comment so the next reviewer can compare its full transaction hash with the checklist.
+Ask Safe Sign-off Reviewer, “Why flag a transfer of zero?” Rovo can explain the policy check and post a review with the full `safeTxHash` on the ticket. Its tools can’t approve or sign. We include a `rovo:skill` playbook and expose two read-only tools through `rovo:mcp`.
 
 ### What's next
 
-We’d like to test whether finance reviewers can **catch a changed proposal on a familiar ticket**. We’d give them matched routine and disguised requests and count a review as correct only when both the decision and the transaction hash match the answer key.
+We want to test whether reviewers notice a changed proposal on a familiar ticket. We’d check both the decision and the transaction hash against an answer key.
 
 ## Built with
 
-Atlassian Forge, Jira Service Management, Jira Cloud, Rovo, Forge UI Kit, Forge KVS, TypeScript, React, Node.js, ethers, EIP-712, Safe, Vitest
+Atlassian Forge, Jira Service Management, Jira Cloud, Rovo, Forge UI Kit, Forge KVS, OpenRouter, TypeScript, React, Node.js, ethers, EIP-712, Safe, Vitest
 
 ## Try it out
 
@@ -69,19 +93,33 @@ New
 
 ## Testing instructions for the judges
 
-1. Install as a site admin on a Jira Cloud test site with Jira Service Management. Create a service project with a portal request type you can use. Sign in as an agent who can open the portal, create requests, browse and edit tickets and add comments. Keep the default treasury policy. Use disposable tickets and built-in examples only. No wallet, funds or external service credentials are needed. Leave the hardware checkbox unchecked throughout.
+1. As site admin, install the app on a Jira Cloud test site with Jira Service Management. Keep the default policy. Use samples only. No wallet or funds are needed. Leave the hardware-wallet box unchecked.
 
-2. Compare two requests. In the customer portal, open the request form. Under Treasury Safe Multisig Transaction Payload, select Optional: Load Example Treasury Request, then 1. Clean Routine Payout. Wait for PASS, copy the safeTxHash, complete the required fields and submit. Repeat on a second request with 2. Malicious DelegateCall.
+2. Use an agent account that can create, edit and comment on tickets. Open a service project’s portal form. Under AI Web3 Safe Sign-off, find “Optional: Load Example Treasury Request”.
 
-3. In Jira, open Safe Sign-off Checklist on each ticket from the issue buttons or the ••• menu. Grant access if prompted. If the portal is unavailable or the transaction is missing, create two disposable tickets in Jira with summaries and blank descriptions. Open the checklist on each and choose 3. Attach / Load Transaction. Click Load Scenario beside example 1 on the first ticket and example 2 on the second. Return to 1. Sign-off Checklist. This skips the portal comparison.
+3. Choose example 1 for payroll. Copy the preview’s safeTxHash, complete the form and submit. Repeat with example 2 for the zero transfer. Without portal access, create two Jira tickets with blank descriptions.
 
-4. Check payroll. The full safeTxHash should match its unchanged portal preview. Look for CALL, 85000.0 USDC, PASS and 0 / 2 recorded. On the second ticket, look for transfer, 0 raw units and DELEGATECALL. Expect four flags including the untrusted contract, BLOCK and CRITICAL. Approve & Bind to Hash should be disabled.
+4. On each ticket, open AI Web3 Safe Sign-off Checklist from the issue buttons or ••• menu. Grant access if prompted. If nothing is attached, open Attach transaction and click Load Scenario for the corresponding example.
 
-5. On the second ticket, select Ask Safe Sign-off Reviewer (Rovo AI) if Rovo Chat is enabled. If the prompt is still in the composer, send it once. Confirm the comment action if asked. Alternatively, select Safe Sign-off Reviewer in Rovo Chat and ask “Explain the risk on TICKET-KEY and post a structured review to that ticket.” Replace TICKET-KEY with the actual key. Without Rovo, use Post Structured Review Comment. In Activity, compare the comment’s full safeTxHash with the checklist on this ticket. The video uses a separate example record, so its hash can differ.
+5. In Checklist, start at “1. See”. Payroll shows “Policy check passed”. The zero transfer shows “Approval blocked” and “Untrusted delegate call”. Look for “0 / 2 approvals recorded” beside “3. Decide”.
 
-6. Record a decision. With the hardware box unchecked, enter “Untrusted delegate call” in the note and choose Reject Transaction. Open 2. Audit Trail. Look for REJECTED, MATCHES ACTIVE TX and NO under HW Screen Checked.
+6. On each ticket, select Continue to AI check to open “2. Check”. Click Run 3-AI cross-check. If the check is unavailable or no model answers, skip to step 9.
 
-7. Change the proposal on that same disposable ticket. In 1. Sign-off Checklist choose Refresh Policy & State, then 3. Attach / Load Transaction. Under Option B, change Transaction Nonce (the sequence number) from 17 to 18. Leave the adjacent field alone. Select Decode & Attach Structured Transaction. If the fields are missing, load example 1 instead. Reopen 2. Audit Trail. The original rejection should now say STALE TX HASH.
+7. Wait for the answers. Our runs took about 6 to 15 seconds and showed “3 / 3 AI PASS” for payroll and “3 / 3 AI BLOCK” for zero. Wording can vary.
+
+8. On the zero transfer, select View details on a model’s card, then Close. Select View audit report, then Show checks. Click Add report to ticket to post a comment.
+
+9. On the zero transfer, click Review request to open “3. Decide”. You can also open that step directly without AI. Compare the full safeTxHash with the portal preview if available.
+
+10. Expand Technical details. Open “EIP-712 details” for the domain and message hashes, “Call breakdown” for DELEGATECALL and “Policy and risk flags” for the four warnings.
+
+11. Under Technical details, select Ask Safe Sign-off Reviewer (Rovo AI). Send the prompt if needed and confirm posting if asked. Without Rovo, use Post Structured Review Comment. Check that the comment’s safeTxHash matches the ticket.
+
+12. Confirm Approve & Bind to Hash is disabled. Enter “Untrusted delegate call” in Decision note (optional) and select Reject Transaction. In Audit trail (1), look for REJECTED and MATCHES ACTIVE TX.
+
+13. Return to Checklist. Under “3. Decide”, expand Technical details and select Refresh Policy & State. Open Attach transaction. Under Option B, change Transaction Nonce from 17 to 18 and select Decode & Attach Structured Transaction.
+
+14. Reopen Audit trail (1). The original rejection now says STALE TX HASH.
 
 ## App ID
 
@@ -89,7 +127,9 @@ f03ca23f-64c1-47dd-9aaa-ee2b4b95238b
 
 ## Explain how your project meets the main technology requirement
 
-Safe Sign-off runs on Atlassian Forge. Jira Service Management portal modules collect the proposed transaction and show its status. A Jira issue panel records decisions, and a Jira admin page configures treasury policy. Forge KVS stores policy and a versioned Forge custom entity stores each ticket’s review history. The rovo:agent module registers Safe Sign-off Reviewer. Its three Forge actions decode a proposal, evaluate a ticket and post a structured review. The agent has no approval or signing action.
+AI Web3 Safe Sign-off runs on Atlassian Forge. Jira Service Management portal modules preview and display proposals. A Jira issue panel records decisions. Admins set policy in Jira. Forge KVS stores the rules and a versioned custom entity stores each ticket’s history.
+
+The rovo:agent module registers Safe Sign-off Reviewer. Its three actions decode transactions, evaluate tickets and post reviews. Forge resolvers support the optional OpenRouter cross-check and transaction lookup from api.safe.global.
 
 ## Category
 
@@ -97,7 +137,7 @@ Apps for Specialized Industries
 
 ## Please explain why you chose the above track
 
-A finance team using a shared wallet needs to check more than the payee and amount. A request that looks like a payment can change who controls the wallet. Safe Sign-off shows reviewers the underlying instruction and tells the next signer which proposal each Jira decision covers.
+Finance teams sharing a crypto wallet need to know exactly which payment they approved. The checklist shows what the proposal would do and ties each decision to that version.
 
 ## Bonus
 
@@ -105,11 +145,11 @@ Best Agents - Rovo/Assignable agents
 
 ## Experience building with Forge
 
-We reused the same treasury checks across the portal, the Jira issue panel and Rovo. Keeping two reviewers from overwriting each other’s decisions was harder. We used conditional writes in Forge storage and tested competing updates offline. A Forge test tool that could pause a write and replay that timing on a development installation would help us test this on a live site.
+Forge let us share the same checks across Jira, the portal and Rovo. We used conditional writes to keep reviewers from overwriting each other’s decisions. A way to pause and replay competing writes on a Forge test site would help us reproduce the timing we tested offline.
 
 ## Which AI tools have you leveraged
 
-Claude Code coordinated the work, recorded the live demo and handled submission steps. OpenAI Codex helped write and review the code and copy, deployed the app, seeded demo data and edited the video. Cursor assisted with development. Grok Bot filled in the Devpost form. We used macOS text-to-speech for narration.
+Claude Code coordinated the work, made the gallery images, recorded the live demo and handled submission steps. OpenAI Codex helped write and review the code and copy, deployed the app, seeded demo data and edited the video. Cursor assisted with development. Grok Bot filled in the Devpost form. We used ElevenLabs text-to-speech for narration.
 
 ## Installation link
 
