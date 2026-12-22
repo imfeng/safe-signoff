@@ -3,7 +3,7 @@
 ## Live deployment · 2026-12-23 Asia/Taipei
 
 - Registered in the Change Radar Developer Space as `ari:cloud:ecosystem::app/f03ca23f-64c1-47dd-9aaa-ee2b4b95238b`. [Developer Console](https://developer.atlassian.com/console/myapps/f03ca23f-64c1-47dd-9aaa-ee2b4b95238b/overview)
-- Forge 2.0.0 deployed to development and production. The Jira installation on the shared demo site is development 2.0.0 and is up to date. [Forge installation status](https://developer.atlassian.com/console/myapps/f03ca23f-64c1-47dd-9aaa-ee2b4b95238b/monitoring/installations)
+- Forge 3.2.0 is deployed to production and 3.3.0 to development, both from commit d20432c. The Jira installation on the shared demo site is the development version and is up to date. [Forge installation status](https://developer.atlassian.com/console/myapps/f03ca23f-64c1-47dd-9aaa-ee2b4b95238b/monitoring/installations)
 - Jira Service Management is active. Safe Sign-off Treasury Demo (`TREAS`) is service desk 12. Its request type, **Treasury transaction approval**, is 307. Jira and JSM REST verified all five customer requests and their fixture descriptions. [Demo queue](https://one-atlas-k5l2o.atlassian.net/jira/servicedesk/projects/TREAS/queues)
 - Online Forge lint reported zero errors and one warning. Atlassian will require `app.rovo` for skill and MCP modules starting January 5, 2027. Both deployments succeeded with the current manifest. TypeScript emit is enabled for Forge's webpack loader. `npm run typecheck` still checks without emitting.
 - The signed-in panel and Rovo review smoke checks are pending. The initial development log query returned no invocation lines.
