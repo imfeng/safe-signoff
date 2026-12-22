@@ -24,7 +24,7 @@ import ForgeReconciler, {
   Textfield,
   useProductContext,
 } from '@forge/react';
-import { rovo } from '@forge/bridge';
+import { rovo, showFlag } from '@forge/bridge';
 import type { SafeTransactionPreset } from '../core/presets';
 import type { IssueSignoffState, TreasuryPolicy } from '../core/types';
 import { callResolver, DecodedCallsTable, HardwareHashCard, RiskFlagsList, VerdictBanner } from './shared';
@@ -61,6 +61,24 @@ const VERSION_OPTIONS = [
   { label: 'Safe v1.3.0 (EIP-712 with chainId)', value: '1.3.0' },
   { label: 'Safe v1.1.1 (Legacy EIP-712 without chainId)', value: '1.1.1' },
 ];
+
+const PROPOSAL_ATTACHED_FLAG = {
+  title: 'Proposal attached',
+  description: 'Open 1. Sign-off Checklist to review it. Check 2. Audit Trail for earlier decisions.',
+};
+
+function showSaveFlag(message: { title: string; description: string }) {
+  try {
+    showFlag({
+      ...message,
+      id: `safe-signoff-${globalThis.crypto.randomUUID()}`,
+      type: 'success',
+      isAutoDismiss: true,
+    });
+  } catch {
+    // The in-panel success banner still confirms the save if Jira cannot show a flag.
+  }
+}
 
 const IssuePanelApp: React.FC = () => {
   const productContext = useProductContext();
@@ -139,6 +157,7 @@ const IssuePanelApp: React.FC = () => {
       setBundle(res);
       setHwVerified(false);
       setStatusBanner(`Loaded and decoded preset: "${preset.title}"`);
+      showSaveFlag(PROPOSAL_ATTACHED_FLAG);
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
@@ -162,6 +181,7 @@ const IssuePanelApp: React.FC = () => {
       setBundle(res);
       setHwVerified(false);
       setStatusBanner('Decoded Safe transaction and updated ticket risk assessment.');
+      showSaveFlag(PROPOSAL_ATTACHED_FLAG);
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
@@ -190,6 +210,7 @@ const IssuePanelApp: React.FC = () => {
       setBundle(res);
       setHwVerified(false);
       setStatusBanner('Decoded structured Safe parameters and updated ticket risk assessment.');
+      showSaveFlag(PROPOSAL_ATTACHED_FLAG);
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
@@ -216,6 +237,11 @@ const IssuePanelApp: React.FC = () => {
         decision === 'APPROVED'
           ? `Recorded cryptographic sign-off for ${res.state.analysis?.hashes.safeTxHash.slice(0, 14)}...`
           : 'Recorded rejection in audit trail.',
+      );
+      showSaveFlag(
+        decision === 'APPROVED'
+          ? { title: 'Approval recorded', description: 'Open 2. Audit Trail to see which proposal you approved.' }
+          : { title: 'Rejection recorded', description: 'Open 2. Audit Trail to see which proposal you rejected.' },
       );
     } catch (err) {
       setErrorMsg((err as Error).message);
@@ -321,7 +347,7 @@ const IssuePanelApp: React.FC = () => {
           key: 'hw',
           content: (
             <Lozenge appearance={rec.hardwareWalletVerified ? 'information' : 'neutral'}>
-              {rec.hardwareWalletVerified ? 'HW VERIFIED' : 'NO'}
+              {rec.hardwareWalletVerified ? 'REVIEWER CONFIRMED' : 'NO'}
             </Lozenge>
           ),
         },

@@ -280,6 +280,7 @@ describe('Forge Rovo Actions, UI Kit Resolvers, and Allowlisted Safe Service Cli
     const commentJsonStr = JSON.stringify(commentCall?.body);
     expect(commentJsonStr).toContain(evalRes.hashes.safeTxHash);
     expect(commentJsonStr).toContain(evalRes.hashes.domainSeparator);
+    expect(commentJsonStr).toContain('Jira approvals with a reviewer-reported hardware check for this hash: 0');
   });
 
   it('enforces hardware-wallet attestation and active hash binding in UI Kit resolver recordApprovalDecision', async () => {
