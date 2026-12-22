@@ -499,7 +499,7 @@ const IssuePanelApp: React.FC = () => {
       <Tabs id="safe-signoff-tabs">
         <TabList>
           <Tab>1. Sign-off Checklist</Tab>
-          <Tab>3. Attach / Load Transaction</Tab>
+          <Tab>2. Attach / Load Transaction</Tab>
         </TabList>
 
         <TabPanel>
@@ -507,7 +507,7 @@ const IssuePanelApp: React.FC = () => {
             {!analysis ? (
               <EmptyState
                 header="No Safe Multisig Transaction Attached Yet"
-                description="Switch to the '3. Attach / Load Transaction' tab to paste a Safe transaction, Safe Transaction Service URL, or load a verifiable real-world preset (including the Feb 2025 Bybit delegatecall exploit vector)."
+                description="Switch to the '2. Attach / Load Transaction' tab to paste a Safe transaction, Safe Transaction Service URL, or load a verifiable real-world preset (including the Feb 2025 Bybit delegatecall exploit vector)."
               />
             ) : (
               <Stack space="space.200">
